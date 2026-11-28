@@ -60,6 +60,14 @@ import SwiftUI
             // Demo PCs with a real Sunlight (discovery, pairing, library):
             // run it with a sunshine_state.json whose uniqueid is "demo-1".
             if arguments.contains("-MoonshineSunlightLive") {
+                // Sunshine's pairing with test files: the certificate the demo
+                // PC "pinned" (DER) and the client identity (PKCS#12).
+                if let i = arguments.firstIndex(of: "-MoonshineSunshineCert"), i + 1 < arguments.count {
+                    store.hosts.first { $0.uuid == "demo-1" }?.serverCert = FileManager.default.contents(atPath: arguments[i + 1])
+                }
+                if let i = arguments.firstIndex(of: "-MoonshineClientP12"), i + 1 < arguments.count {
+                    CompanionStore.clientP12Override = URL(fileURLWithPath: arguments[i + 1])
+                }
                 companion.start()
                 // -MoonshineAutoPair: show a PIN as soon as it is found.
                 // -MoonshineAutoPairCancel: and give up 5 s later (withdraws the PIN).

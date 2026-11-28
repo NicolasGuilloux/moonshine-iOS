@@ -387,8 +387,12 @@ final class CompanionStore: ObservableObject {
     /// main thread: the keychain machinery must never block it.
     private func clientIdentity() async -> SunlightClientIdentity? {
         if identityTask == nil {
+            var override: URL?
+            #if DEBUG
+            override = Self.clientP12Override
+            #endif
             identityTask = Task.detached(priority: .userInitiated) {
-                guard let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?
+                guard let url = override ?? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?
                         .appendingPathComponent("client.p12"),
                       let p12 = try? Data(contentsOf: url) else { return nil }
                 return SunlightClientIdentity.load(p12: p12)
@@ -409,7 +413,12 @@ final class CompanionStore: ObservableObject {
             guard let self, let client, self.client === client, let hostID = self.connectedHostID else { return }
             switch state {
             case .unauthorized: self.failed(SunlightError.unauthorized, hostID: hostID)
-            case .pinMismatch: self.failed(SunlightError.pinMismatch, hostID: hostID)
+            case .pinMismatch:
+                // Another certificate since the stream opened: connect again,
+                // which follows a switch to Sunshine's certificate (Moonlight
+                // trusts it) and reports any other change.
+                self.disconnect()
+                self.connect()
             case .open:
                 if self.status != .connected {
                     self.status = .connected
@@ -975,6 +984,9 @@ final class CompanionStore: ObservableObject {
     }
 
     #if DEBUG
+    /// -MoonshineClientP12 <path>: a test identity instead of Moonlight's.
+    static var clientP12Override: URL?
+
     /// Screenshots and UI work without a PC (-MoonshineDemo -MoonshineSunlight).
     func installDemo(hostID: String, record: CompanionRecord, games: [SunlightGame], downloads: [SunlightDownload],
                      capabilities: [String: SunlightCapabilities], details: [SunlightGameKey: SunlightGame],
