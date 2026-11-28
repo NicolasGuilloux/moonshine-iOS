@@ -810,6 +810,7 @@ struct LibraryHero: View {
             VStack(spacing: 0) {
                 art(hero: hero)
                     .frame(height: artHeight ?? height)
+                    .clipped()
                     .id(app.id)
                     .transition(.opacity)
                     // The art fades out into the screen's blurred backdrop.
@@ -857,7 +858,8 @@ struct LibraryHero: View {
         }
         .frame(height: height)
         .frame(maxWidth: .infinity)
-        .clipped()
+        // Not clipped: the art clips itself, and Play's focus glow may
+        // spill past the hero's bottom edge.
         .animation(.easeOut(duration: 0.25), value: app.id)
         .accessibilityElement(children: .contain)
     }
