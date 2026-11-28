@@ -19,9 +19,9 @@ struct GameDetailView: View {
     @EnvironmentObject private var artwork: ArtworkStore
     @Environment(\.launcher) private var launcher
 
-    @State private var focus = 0
-    @State private var confirmQuit = false
-    @State private var busy = false
+    @SwiftUI.State private var focus = 0
+    @SwiftUI.State private var confirmQuit = false
+    @SwiftUI.State private var busy = false
 
     private var route: Route { .game(hostID: hostID, appID: appID) }
     private var app: TemporaryApp? { store.game(hostID: hostID, appID: appID) }

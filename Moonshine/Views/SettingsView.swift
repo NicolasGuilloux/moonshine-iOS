@@ -14,7 +14,7 @@ struct SettingsView: View {
     @EnvironmentObject private var router: Router
     @EnvironmentObject private var artwork: ArtworkStore
 
-    @State private var focus = 0
+    @SwiftUI.State private var focus = 0
 
     private let rows = Setting.allCases
     private let framerates = [30, 60, 90, 120]

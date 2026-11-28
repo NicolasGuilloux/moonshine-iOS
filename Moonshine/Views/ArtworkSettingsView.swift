@@ -13,11 +13,11 @@ struct ArtworkSettingsView: View {
     @EnvironmentObject private var store: HostStore
     @EnvironmentObject private var router: Router
 
-    @State private var key = ""
-    @State private var row = 0
-    @State private var col = 0
-    @State private var checking = false
-    @State private var result: Bool?
+    @SwiftUI.State private var key = ""
+    @SwiftUI.State private var row = 0
+    @SwiftUI.State private var col = 0
+    @SwiftUI.State private var checking = false
+    @SwiftUI.State private var result: Bool?
 
     private static let keys: [[String]] = [
         ["0", "1", "2", "3", "4", "5", "6", "7"],

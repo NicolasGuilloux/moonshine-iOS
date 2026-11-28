@@ -9,8 +9,8 @@ struct HostsView: View {
     @EnvironmentObject private var store: HostStore
     @EnvironmentObject private var router: Router
 
-    @State private var focus = 0
-    @State private var confirmRemove: String?
+    @SwiftUI.State private var focus = 0
+    @SwiftUI.State private var confirmRemove: String?
 
     /// Hosts, then the "add" row.
     private var count: Int { store.hosts.count + 1 }

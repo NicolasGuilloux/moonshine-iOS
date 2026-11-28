@@ -16,8 +16,8 @@ struct BitrateView: View {
     @EnvironmentObject private var store: HostStore
     @EnvironmentObject private var router: Router
 
-    @State private var focus = 0
-    @State private var custom = 20_000
+    @SwiftUI.State private var focus = 0
+    @SwiftUI.State private var custom = 20_000
 
     private let minKbps = 2_000
     private let maxKbps = 150_000

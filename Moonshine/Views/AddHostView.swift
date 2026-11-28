@@ -12,10 +12,10 @@ struct AddHostView: View {
     @EnvironmentObject private var store: HostStore
     @EnvironmentObject private var router: Router
 
-    @State private var address = ""
-    @State private var row = 0
-    @State private var col = 0
-    @State private var searching = false
+    @SwiftUI.State private var address = ""
+    @SwiftUI.State private var row = 0
+    @SwiftUI.State private var col = 0
+    @SwiftUI.State private var searching = false
     @FocusState private var fieldFocused: Bool
 
     private static let keys: [[String]] = [

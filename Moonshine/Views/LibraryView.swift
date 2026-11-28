@@ -20,8 +20,8 @@ struct LibraryView: View {
     @EnvironmentObject private var artwork: ArtworkStore
     @Environment(\.launcher) private var launcher
 
-    @State private var focus: LibraryFocus = .grid(0)
-    @State private var columns = 3
+    @SwiftUI.State private var focus: LibraryFocus = .grid(0)
+    @SwiftUI.State private var columns = 3
 
     private var games: [TemporaryApp] { store.games }
 
