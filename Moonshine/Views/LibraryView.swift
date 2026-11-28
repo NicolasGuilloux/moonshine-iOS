@@ -2,10 +2,9 @@
 //  LibraryView.swift
 //  Moonshine
 //
-//  The home screen: the PC and its modes at the top, the Home, Library
-//  and Options tabs, search, and the floating tab bar. Downloads is shown
-//  greyed: installing games needs a companion on the PC that does not
-//  exist yet.
+//  The home screen: the PC and its modes at the top, the Home, Library,
+//  Downloads and Options tabs, search, and the floating tab bar.
+//  Downloads needs Sunlight, the companion on the PC: greyed without it.
 //
 
 import SwiftUI
@@ -15,10 +14,14 @@ enum HomeTab: CaseIterable {
     case home
     /// Every game in a grid, with filters.
     case library
-    case downloads, options
+    /// Installs in progress on the PC (Sunlight).
+    case downloads
+    case options
 
-    /// Tabs that work today; Downloads is shown greyed.
-    static let available: [HomeTab] = [.home, .library, .options]
+    /// Tabs that work: Downloads only with a paired companion.
+    static func available(companion: Bool) -> [HomeTab] {
+        companion ? [.home, .library, .downloads, .options] : [.home, .library, .options]
+    }
 }
 
 private enum HomeFocus: Hashable {
@@ -49,6 +52,7 @@ struct LibraryView: View {
     @EnvironmentObject private var prefs: StreamPrefs
     @EnvironmentObject private var router: Router
     @EnvironmentObject private var artwork: ArtworkStore
+    @EnvironmentObject private var companion: CompanionStore
     @Environment(\.launcher) private var launcher
 
     @SwiftUI.State private var tab: HomeTab = .home
@@ -63,29 +67,31 @@ struct LibraryView: View {
     /// Landscape on a phone: little height, so the floating UI shrinks.
     private var compactHeight: Bool { verticalSizeClass == .compact }
 
-    /// Games of the selected PC, without the Desktop and Big Picture entries
-    /// that the top bar launches.
-    /// Installed games, most recently played first (then by name).
-    private var shelf: [TemporaryApp] {
-        store.games.filter { !store.isModeApp($0) }.enumerated().sorted { a, b in
+    private var tabs: [HomeTab] { HomeTab.available(companion: companion.isConnected) }
+
+    /// Installed games of the selected PC, most recently played first (then
+    /// by name), without the Desktop and Big Picture entries that the top
+    /// bar launches.
+    private var shelf: [GameItem] {
+        companion.items.filter { $0.isInstalled && $0.remote?.hidden != true && !store.isModeApp($0.app) }.enumerated().sorted { a, b in
             let pa = store.lastPlayed(a.element), pb = store.lastPlayed(b.element)
             return pa != pb ? pa > pb : a.offset < b.offset
         }.map(\.element)
     }
 
-    private var featured: TemporaryApp? { shelf.first { store.isRunning($0) } ?? shelf.first }
+    private var featured: GameItem? { shelf.first { companion.isRunning($0) } ?? shelf.first }
 
-    private var heroGame: TemporaryApp? { shelf.first { $0.id == heroID } ?? featured }
+    private var heroGame: GameItem? { shelf.first { $0.id == heroID } ?? featured }
 
     private var pcName: String { store.selectedHost?.name ?? "le PC" }
 
-    private var ambientGame: TemporaryApp? {
+    private var ambientGame: GameItem? {
         tab == .home ? heroGame : nil
     }
 
     var body: some View {
         ZStack {
-            Backdrop(image: store.backdrop(for: ambientGame, artwork: artwork))
+            Backdrop(image: store.backdrop(for: ambientGame, artwork: artwork, companion: companion))
             switch tab {
             case .home: homeTab
             case .library:
@@ -93,7 +99,8 @@ struct LibraryView: View {
                           hasFocus: focus == .grid && !searchOpen,
                           onExitTop: { focus = .host })
             case .options: optionsTab
-            case .downloads: EmptyView()
+            case .downloads:
+                DownloadsView(hasFocus: focus == .grid && !searchOpen, onExitTop: { focus = .host })
             }
             VStack(spacing: 0) {
                 topBar
@@ -119,6 +126,9 @@ struct LibraryView: View {
             let args = ProcessInfo.processInfo.arguments
             if let i = args.firstIndex(of: "-MoonshineTab"), i + 1 < args.count, args[i + 1] == "options" { select(.options) }
             if let i = args.firstIndex(of: "-MoonshineTab"), i + 1 < args.count, args[i + 1] == "library" { select(.library) }
+            if let i = args.firstIndex(of: "-MoonshineTab"), i + 1 < args.count, args[i + 1] == "downloads" {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { select(.downloads) }
+            }
             if args.contains("-MoonshineSearch") { openSearch() }
             if args.contains("-MoonshineLaunch") {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 3) { store.launching = heroGame }
@@ -131,7 +141,7 @@ struct LibraryView: View {
             if args.contains("-MoonshineSwitch") {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
                     guard let app = shelf.first else { return }
-                    store.switchRequest = SwitchRequest(app: app, running: shelf.dropFirst().first, bitrateKbps: nil)
+                    store.switchRequest = SwitchRequest(item: app, running: shelf.dropFirst().first, bitrateKbps: nil)
                 }
             }
             #endif
@@ -142,6 +152,8 @@ struct LibraryView: View {
             if focus == .featured, count == 0 { focus = .empty }
         }
         .onChange(of: store.selectedHostID) { _, _ in heroID = nil; focus = defaultFocus(for: tab) }
+        // The companion went away: leave its tab.
+        .onChange(of: companion.isConnected) { _, connected in if !connected, tab == .downloads { select(.home) } }
         // With a controller, the hero follows the focused cover.
         .onChange(of: focus) { _, new in
             if case .game(let i) = new, shelf.indices.contains(i) { heroID = shelf[i].id }
@@ -246,8 +258,8 @@ struct LibraryView: View {
                                 .padding(.top, geo.safeAreaInsets.top + 160)
                         } else {
                             if let game = heroGame {
-                                LibraryHero(app: game, running: store.isRunning(game),
-                                            lastLabel: store.lastPlayedLabel(game), pcName: pcName,
+                                LibraryHero(item: game, running: companion.isRunning(game),
+                                            lastLabel: companion.lastPlayedLabel(game), pcName: pcName,
                                             playFocused: focus == .featured, height: heroHeight,
                                             // Portrait: a squarer crop of the wide (about 3:1) art,
                                             // so it is not zoomed into a blur; the details sit below.
@@ -270,8 +282,8 @@ struct LibraryView: View {
                             ScrollView(.horizontal) {
                                 LazyHStack(alignment: .top, spacing: 12) {
                                     ForEach(Array(shelf.enumerated()), id: \.element.id) { index, app in
-                                        ShelfCover(app: app, running: store.isRunning(app),
-                                                   label: store.lastPlayedLabel(app),
+                                        ShelfCover(item: app, running: companion.isRunning(app),
+                                                   label: companion.lastPlayedLabel(app),
                                                    focused: focus == .game(index),
                                                    selected: app.id == heroGame?.id)
                                             .id(index)
@@ -308,7 +320,7 @@ struct LibraryView: View {
 
     /// A tap on a cover shows it in the hero; a tap on the cover already
     /// shown opens its page, like a double click on the Mac.
-    private func pick(_ app: TemporaryApp, at index: Int) {
+    private func pick(_ app: GameItem, at index: Int) {
         focus = .game(index)
         if heroGame?.id == app.id {
             open(app)
@@ -366,6 +378,10 @@ struct LibraryView: View {
                 return ("link", "Appaire \(host.name)",
                         "Un code PIN va s'afficher : saisis-le dans l'interface web de Sunshine.", "Appairer")
             }
+            if companion.isConnected {
+                return ("square.grid.2x2", "Aucun jeu installé",
+                        "Installe des jeux depuis la bibliothèque : Sunlight les télécharge sur \(host.name).", "Bibliothèque")
+            }
             return ("square.grid.2x2", "Aucun jeu", "Ajoute des applications dans Sunshine.", "Actualiser")
         }
     }
@@ -375,7 +391,13 @@ struct LibraryView: View {
         switch host.state {
         case .offline: store.wake(host)
         default:
-            if host.pairState != .paired { store.startPairing(host) } else { store.refresh(host, userInitiated: true) }
+            if host.pairState != .paired {
+                store.startPairing(host)
+            } else if companion.isConnected {
+                select(.library)
+            } else {
+                store.refresh(host, userInitiated: true)
+            }
         }
     }
 
@@ -395,6 +417,7 @@ struct LibraryView: View {
             OptionRow(title: "Clé API SteamGridDB", value: key.isEmpty ? "Non configurée" : "•••• \(key.suffix(4))",
                       action: { router.push(.artwork) }),
             OptionRow(title: "Artworks", value: artwork.isEnabled ? "Grilles, héros, logos" : "Désactivés"),
+            OptionRow(title: "Sunlight", value: companionLabel, action: { router.push(.companion) }),
             OptionRow(title: "Actualisation", value: "Toutes les 5 min", soon: true),
             OptionRow(title: "Wake-on-LAN", value: "Activé", soon: true),
         ]
@@ -451,18 +474,31 @@ struct LibraryView: View {
         return f.localizedString(for: date, relativeTo: Date())
     }
 
+    /// The companion's state, in the Options tab.
+    private var companionLabel: String {
+        switch companion.status {
+        case .none: return companion.discoveredForSelected == nil ? "Non détecté" : "Détecté"
+        case .unpaired: return "À appairer"
+        case .connecting: return "Connexion…"
+        case .connected: return "Connecté" + (companion.info?.version.map { " · v\($0)" } ?? "")
+        case .unreachable: return "Injoignable"
+        }
+    }
+
     private func refreshGames() {
         guard let host = store.selectedHost else { return }
         store.refresh(host, userInitiated: true)
+        companion.refresh(rescan: true)
         store.show("Actualisation de la liste des jeux de \(host.name)")
     }
 
     // MARK: Search
 
-    private var results: [TemporaryApp] {
+    /// Installed games first, then the ones to install.
+    private var results: [GameItem] {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        return store.games
-            .filter { q.isEmpty || ($0.name ?? "").lowercased().contains(q) }
+        let matches = companion.items.filter { q.isEmpty || $0.name.lowercased().contains(q) }
+        return (matches.filter(\.isInstalled) + matches.filter { !$0.isInstalled })
             .prefix(30)
             .map { $0 }
     }
@@ -502,24 +538,26 @@ struct LibraryView: View {
         }
     }
 
-    private func resultRow(_ app: TemporaryApp, focused: Bool) -> some View {
-        let running = store.isRunning(app)
+    private func resultRow(_ app: GameItem, focused: Bool) -> some View {
+        let badge = companion.badge(for: app)
         return HStack(spacing: 12) {
-            CoverArt(app: app)
+            CoverArt(item: app)
+                .saturation(app.isInstalled ? 1 : 0.2)
                 .frame(width: 36, height: 54)
                 .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.white.opacity(0.18)))
             VStack(alignment: .leading, spacing: 2) {
-                Text(app.name ?? "").font(.system(size: 15, weight: .semibold)).lineLimit(1)
-                Text(store.lastPlayedLabel(app)).font(.system(size: 12.5)).foregroundStyle(Theme.textDim)
+                Text(app.name).font(.system(size: 15, weight: .semibold)).lineLimit(1)
+                Text(companion.lastPlayedLabel(app)).font(.system(size: 12.5)).foregroundStyle(Theme.textDim)
             }
             Spacer(minLength: 8)
-            Text(running ? "En cours" : "Installé")
+            Text(badge.text)
                 .font(.system(size: 11.5, weight: .semibold))
-                .foregroundStyle(Theme.tealLight)
+                .monospacedDigit()
+                .foregroundStyle(badge.strong ? Theme.tealLight : Theme.textDim)
                 .padding(.horizontal, 9)
                 .padding(.vertical, 4)
-                .background(Capsule().fill(Theme.online.opacity(0.2)))
+                .background(Capsule().fill(badge.strong ? Theme.online.opacity(0.2) : Color.white.opacity(0.1)))
         }
         .foregroundStyle(Theme.text)
         .padding(8)
@@ -567,8 +605,9 @@ struct LibraryView: View {
                 HStack(spacing: 2) {
                     tabButton(.home, title: "Accueil", symbol: "house", selectedSymbol: "house.fill")
                     tabButton(.library, title: "Bibliothèque", symbol: "square.grid.2x2", selectedSymbol: "square.grid.2x2.fill")
-                    tabButton(.downloads, title: "Téléchargements", symbol: "arrow.down.to.line")
-                        .comingSoon()
+                    tabButton(.downloads, title: "Téléchargements", symbol: "arrow.down.to.line",
+                              badge: companion.activeDownloads.count)
+                        .comingSoon(!companion.isConnected)
                     tabButton(.options, title: "Options", symbol: "slider.horizontal.3")
                 }
                 .padding(4)
@@ -580,19 +619,32 @@ struct LibraryView: View {
         .shadow(color: .black.opacity(0.4), radius: 17, y: 14)
     }
 
-    private func tabButton(_ id: HomeTab, title: String, symbol: String, selectedSymbol: String? = nil) -> some View {
+    private func tabButton(_ id: HomeTab, title: String, symbol: String, selectedSymbol: String? = nil,
+                           badge: Int = 0) -> some View {
         let selected = tab == id
         return Button { select(id) } label: {
             Image(systemName: selected ? (selectedSymbol ?? symbol) : symbol)
                 .font(.system(size: 20, weight: .medium))
                 .foregroundStyle(selected ? Theme.text : Color.white.opacity(0.72))
+                .overlay(alignment: .topTrailing) {
+                    if badge > 0 {
+                        Text("\(badge)")
+                            .font(.system(size: 10, weight: .bold))
+                            .monospacedDigit()
+                            .foregroundStyle(Theme.onAccent)
+                            .padding(.horizontal, 5)
+                            .frame(minWidth: 16, minHeight: 16)
+                            .background(Capsule().fill(Theme.teal))
+                            .offset(x: 10, y: -8)
+                    }
+                }
                 .frame(width: 60)
                 .frame(maxHeight: .infinity)
                 .background(Capsule().fill(selected ? Color.white.opacity(0.22) : .clear))
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(title)
+        .accessibilityLabel(badge > 0 ? "\(title), \(badge) en cours" : title)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
@@ -609,7 +661,7 @@ struct LibraryView: View {
     }
 
     private func select(_ id: HomeTab) {
-        guard HomeTab.available.contains(id) else { return }
+        guard tabs.contains(id) else { return }
         if searchOpen { closeSearch() }
         tab = id
         focus = defaultFocus(for: id)
@@ -622,20 +674,19 @@ struct LibraryView: View {
         case .home: return shelf.isEmpty ? .empty : .featured
         case .library: return .grid
         case .options: return focusableOptions.first.map { .option($0) } ?? .refresh
-        case .downloads: return .host
+        case .downloads: return .grid
         }
     }
 
-    private func open(_ app: TemporaryApp) {
-        guard let host = app.host, let id = app.id else { return }
+    private func open(_ app: GameItem) {
         if searchOpen { closeSearch() }
-        router.push(.game(hostID: host.uuid, appID: id))
+        router.push(.game(hostID: app.hostID, appID: app.id))
     }
 
     private func handle(_ button: PadButton) {
         switch button {
         case .l1, .r1:
-            let tabs = HomeTab.available
+            let tabs = self.tabs
             let i = tabs.firstIndex(of: tab) ?? 0
             select(tabs[min(max(i + (button == .l1 ? -1 : 1), 0), tabs.count - 1)])
             return
@@ -650,7 +701,7 @@ struct LibraryView: View {
         case .home: handleHome(button)
         case .library: if button == .b { select(.home) }
         case .options: handleOptions(button)
-        case .downloads: break
+        case .downloads: if button == .b { select(.home) }
         }
     }
 
@@ -785,7 +836,7 @@ struct SectionHeader: View {
 /// The selected game over its full-bleed artwork, like the Mac launcher:
 /// SteamGridDB hero (else the cover, blurred), logo, last session, Play.
 struct LibraryHero: View {
-    let app: TemporaryApp
+    let item: GameItem
     let running: Bool
     let lastLabel: String
     let pcName: String
@@ -800,18 +851,19 @@ struct LibraryHero: View {
 
     @EnvironmentObject private var store: HostStore
     @EnvironmentObject private var artwork: ArtworkStore
+    @EnvironmentObject private var companion: CompanionStore
 
-    private var neverPlayed: Bool { store.lastPlayed(app) <= 0 }
+    private var neverPlayed: Bool { store.lastPlayed(item) <= 0 }
 
     var body: some View {
         let _ = (store.artVersion, artwork.version)
-        let hero = artwork.image(.hero, for: app.name ?? "")
+        let hero = artwork.image(.hero, for: item, companion: companion)
         ZStack(alignment: .bottomLeading) {
             VStack(spacing: 0) {
                 art(hero: hero)
                     .frame(height: artHeight ?? height)
                     .clipped()
-                    .id(app.id)
+                    .id(item.id)
                     .transition(.opacity)
                     // The art fades out into the screen's blurred backdrop.
                     .mask(LinearGradient(stops: [.init(color: .black, location: 0.55),
@@ -839,14 +891,14 @@ struct LibraryHero: View {
                 .allowsHitTesting(false)
 
             details
-                .id("details-\(app.id ?? "")")
+                .id("details-\(item.id)")
                 .transition(.opacity)
                 .padding(.horizontal, 20)
                 .frame(maxWidth: 640, alignment: .leading)
                 .padding(.leading, insets.leading)
                 .padding(.bottom, insets.bottom)
 
-            if hero != nil {
+            if hero != nil, artwork.heroIsFromSteamGridDB(item) {
                 Text("Artwork · SteamGridDB")
                     .font(.system(size: 10))
                     .foregroundStyle(Color.white.opacity(0.5))
@@ -860,7 +912,7 @@ struct LibraryHero: View {
         .frame(maxWidth: .infinity)
         // Not clipped: the art clips itself, and Play's focus glow may
         // spill past the hero's bottom edge.
-        .animation(.easeOut(duration: 0.25), value: app.id)
+        .animation(.easeOut(duration: 0.25), value: item.id)
         .accessibilityElement(children: .contain)
     }
 
@@ -868,7 +920,7 @@ struct LibraryHero: View {
     private func art(hero: UIImage?) -> some View {
         if let hero {
             Color.clear.overlay { Image(uiImage: hero).resizable().scaledToFill() }.clipped()
-        } else if let cover = store.backdrop(for: app, artwork: artwork) {
+        } else if let cover = store.backdrop(for: item, artwork: artwork, companion: companion) {
             Color.clear
                 .overlay {
                     Image(uiImage: cover).resizable().scaledToFill()
@@ -928,16 +980,16 @@ struct LibraryHero: View {
 
     @ViewBuilder
     private var logo: some View {
-        if let logo = artwork.image(.logo, for: app.name ?? "") {
+        if let logo = artwork.image(.logo, for: item, companion: companion) {
             Image(uiImage: logo)
                 .resizable()
                 .scaledToFit()
                 .frame(maxWidth: 260, maxHeight: 96, alignment: .leading)
                 .shadow(color: .black.opacity(0.55), radius: 12)
-                .accessibilityLabel(app.name ?? "")
+                .accessibilityLabel(item.name)
                 .accessibilityAddTraits(.isHeader)
         } else {
-            Text((app.name ?? "").uppercased())
+            Text(item.name.uppercased())
                 .font(.system(size: 36, weight: .heavy))
                 .lineLimit(2)
                 .minimumScaleFactor(0.5)
@@ -949,7 +1001,7 @@ struct LibraryHero: View {
 
 /// A 2:3 cover in the "Installés" row, with the last session under it.
 struct ShelfCover: View {
-    let app: TemporaryApp
+    let item: GameItem
     let running: Bool
     let label: String
     let focused: Bool
@@ -957,20 +1009,9 @@ struct ShelfCover: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
-            CoverArt(app: app)
+            CoverArt(item: item)
                 .frame(width: 120, height: 180)
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.white.opacity(0.14)))
-                .overlay(alignment: .topTrailing) {
-                    if running {
-                        Image(systemName: "play.fill")
-                            .font(.caption.weight(.bold))
-                            .foregroundStyle(Theme.onAccent)
-                            .padding(7)
-                            .background(Circle().fill(Theme.online))
-                            .padding(8)
-                    }
-                }
+                .modifier(CoverState(item: item, running: running))
                 .overlay(
                     RoundedRectangle(cornerRadius: 19, style: .continuous)
                         .strokeBorder(Color.white.opacity(selected && !focused ? 0.9 : 0), lineWidth: 2)
@@ -985,8 +1026,54 @@ struct ShelfCover: View {
         .frame(width: 120)
         .zIndex(focused ? 1 : 0)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(app.name ?? ""), \(label)")
+        .accessibilityLabel("\(item.name), \(label)")
         .accessibilityAddTraits(.isButton)
+    }
+}
+
+extension CompanionStore {
+    /// Running on the PC: the Sunshine app streams, or Sunlight runs it.
+    func isRunning(_ item: GameItem) -> Bool {
+        if let app = item.app, let host = app.host, let id = app.id, host.currentGame == id { return true }
+        guard let key = item.key else { return false }
+        return session(for: key) != nil || item.remote?.running == true
+    }
+
+    /// "Hier", "Il y a 3 jours", "Jamais lancé", "En cours", or the install
+    /// state of a game that is not installed.
+    func lastPlayedLabel(_ item: GameItem) -> String {
+        if !isRunning(item), !item.isInstalled || item.state.isActive { return badge(for: item).text }
+        return lastSessionLabel(item)
+    }
+
+    /// "En cours", "Hier", "Jamais lancé": the last session only.
+    func lastSessionLabel(_ item: GameItem) -> String {
+        if isRunning(item) { return "En cours" }
+        let t = store.lastPlayed(item)
+        guard t > 0 else { return "Jamais lancé" }
+        let f = RelativeDateTimeFormatter()
+        f.locale = Locale(identifier: "fr_FR")
+        f.dateTimeStyle = .named
+        let text = f.localizedString(for: Date(timeIntervalSince1970: t), relativeTo: Date())
+        return text.prefix(1).uppercased() + text.dropFirst()
+    }
+
+    /// A short state: "En cours", "Installé", "À installer", "42 %"...
+    /// `strong` for states shown in teal.
+    func badge(for item: GameItem) -> (text: String, strong: Bool) {
+        if isRunning(item) { return ("En cours", true) }
+        let fraction = download(for: item)?.progress?.fraction ?? item.remote?.progress?.fraction
+        switch item.state {
+        case .installed: return ("Installé", true)
+        case .updateRequired: return ("Mise à jour", true)
+        case .downloading: return (fraction.map { SunlightFormat.percent($0) } ?? "Téléchargement", true)
+        case .installRequested:
+            return (download(for: item)?.hint != nil ? "Confirme sur le PC" : "Demandé", true)
+        case .queued: return ("En file", true)
+        case .paused: return ("En pause", false)
+        case .uninstalling: return ("Désinstallation", false)
+        case .notInstalled, .cancelled, .other: return ("À installer", false)
+        }
     }
 }
 
@@ -1013,7 +1100,92 @@ extension HostStore {
         games.first { ["desktop", "bureau"].contains(($0.name ?? "").lowercased()) }
     }
 
-    func isModeApp(_ app: TemporaryApp) -> Bool {
-        app === bigPictureApp || app === desktopApp
+    func isModeApp(_ app: TemporaryApp?) -> Bool {
+        guard let app else { return false }
+        return app === bigPictureApp || app === desktopApp
+    }
+}
+
+/// The state drawn on a cover: running, not installed (greyed), download
+/// progress, waiting for a confirmation on the PC.
+struct CoverState: ViewModifier {
+    let item: GameItem
+    let running: Bool
+    var corner: CGFloat = 16
+    @EnvironmentObject private var companion: CompanionStore
+
+    func body(content: Content) -> some View {
+        let download = companion.download(for: item)
+        let state = item.state
+        let fraction = download?.progress?.fraction ?? item.remote?.progress?.fraction
+        content
+            .saturation(item.isInstalled || state.isActive ? 1 : 0.15)
+            .overlay {
+                if !item.isInstalled && !state.isActive { Color.black.opacity(0.35) }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: corner, style: .continuous).strokeBorder(Color.white.opacity(0.14)))
+            .overlay(alignment: .topTrailing) {
+                if running {
+                    badge("play.fill", fill: Theme.online)
+                } else if !item.isInstalled && !state.isActive {
+                    badge("arrow.down", fill: Color.white.opacity(0.85))
+                } else if state == .updateRequired {
+                    badge("arrow.triangle.2.circlepath", fill: Theme.teal)
+                }
+            }
+            .overlay(alignment: .bottom) {
+                if state.isActive {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(companion.badge(for: item).text)
+                            .font(.system(size: 11, weight: .bold))
+                            .monospacedDigit()
+                            .lineLimit(1)
+                        if state == .downloading || state == .paused, let fraction {
+                            ProgressBar(fraction: fraction, dimmed: state == .paused)
+                        } else {
+                            TimelineView(.animation(minimumInterval: 0.05)) { context in
+                                IndeterminateBar(phase: context.date.timeIntervalSinceReferenceDate)
+                            }
+                        }
+                    }
+                    .foregroundStyle(Theme.text)
+                    .padding(8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(LinearGradient(colors: [.black.opacity(0), .black.opacity(0.75)], startPoint: .top, endPoint: .bottom))
+                    .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+                }
+            }
+    }
+
+    private func badge(_ symbol: String, fill: Color) -> some View {
+        Image(systemName: symbol)
+            .font(.caption.weight(.bold))
+            .foregroundStyle(Theme.onAccent)
+            .padding(7)
+            .background(Circle().fill(fill))
+            .padding(8)
+    }
+}
+
+/// A thin teal bar for a known progress.
+struct ProgressBar: View {
+    let fraction: Double
+    var dimmed = false
+    var height: CGFloat = 5
+    /// Overrides the teal (or dimmed white) fill.
+    var color: Color? = nil
+
+    var body: some View {
+        GeometryReader { geo in
+            Capsule().fill(Color.white.opacity(0.2))
+                .overlay(alignment: .leading) {
+                    Capsule().fill(color ?? (dimmed ? Color.white.opacity(0.6) : Theme.teal))
+                        .frame(width: max(height, geo.size.width * min(max(fraction, 0), 1)))
+                }
+        }
+        .frame(height: height)
+        .animation(.easeOut(duration: 0.4), value: fraction)
+        .accessibilityValue(Text(SunlightFormat.percent(fraction)))
     }
 }

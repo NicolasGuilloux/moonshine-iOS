@@ -7,6 +7,11 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		70F1DD079D409DB380921C54 /* CompanionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2373BF8817CE5049766E0D25 /* CompanionView.swift */; };
+		4236A3107B2EC7AF16174903 /* DownloadsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AA8550AB1F9A222EE9D6A9D /* DownloadsView.swift */; };
+		EBE155784365E2CBA598034A /* CompanionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C6D026181A13FB432BCADF5 /* CompanionStore.swift */; };
+		3C62BB96374328D7138922F4 /* GameItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5A2EE7FBE5EB2281745E3F8 /* GameItem.swift */; };
+		C5B8BEE1DC346AD8A4D1D23B /* Keychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE07866F26D8703C55129623 /* Keychain.swift */; };
 		A1FCC1D2FDE9DF4444D233C9 /* SunlightFormat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 441538A824C220015F9DE386 /* SunlightFormat.swift */; };
 		09ADFBFC557050682349E9C3 /* SunlightDiscovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9B54AE7FBF417FEFFE88283 /* SunlightDiscovery.swift */; };
 		6D5A1F9E08A943A4DD2CAC6F /* SunlightPairing.swift in Sources */ = {isa = PBXBuildFile; fileRef = D62FF28CE06A57AFFC680B70 /* SunlightPairing.swift */; };
@@ -196,6 +201,11 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		2373BF8817CE5049766E0D25 /* CompanionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CompanionView.swift; path = Moonshine/Views/CompanionView.swift; sourceTree = SOURCE_ROOT; };
+		5AA8550AB1F9A222EE9D6A9D /* DownloadsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = DownloadsView.swift; path = Moonshine/Views/DownloadsView.swift; sourceTree = SOURCE_ROOT; };
+		9C6D026181A13FB432BCADF5 /* CompanionStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CompanionStore.swift; path = Moonshine/Core/CompanionStore.swift; sourceTree = SOURCE_ROOT; };
+		D5A2EE7FBE5EB2281745E3F8 /* GameItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = GameItem.swift; path = Moonshine/Core/GameItem.swift; sourceTree = SOURCE_ROOT; };
+		BE07866F26D8703C55129623 /* Keychain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Keychain.swift; path = Moonshine/Core/Keychain.swift; sourceTree = SOURCE_ROOT; };
 		441538A824C220015F9DE386 /* SunlightFormat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SunlightFormat.swift; path = Moonshine/Core/Sunlight/SunlightFormat.swift; sourceTree = SOURCE_ROOT; };
 		D9B54AE7FBF417FEFFE88283 /* SunlightDiscovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SunlightDiscovery.swift; path = Moonshine/Core/Sunlight/SunlightDiscovery.swift; sourceTree = SOURCE_ROOT; };
 		D62FF28CE06A57AFFC680B70 /* SunlightPairing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SunlightPairing.swift; path = Moonshine/Core/Sunlight/SunlightPairing.swift; sourceTree = SOURCE_ROOT; };
@@ -453,6 +463,8 @@
 		5A5B4B2DACFD58868E6C3EA5 /* Views */ = {
 			isa = PBXGroup;
 			children = (
+				2373BF8817CE5049766E0D25 /* CompanionView.swift */,
+				5AA8550AB1F9A222EE9D6A9D /* DownloadsView.swift */,
 				6CFA4D3292ED54B1C33BBF78 /* AddHostView.swift */,
 				20AB4D1B92E54AF99D9D3B6F /* BitrateView.swift */,
 				B8804548ADF163A34287B074 /* Components.swift */,
@@ -487,6 +499,9 @@
 		E2894DE39988086E47EFA713 /* Core */ = {
 			isa = PBXGroup;
 			children = (
+				9C6D026181A13FB432BCADF5 /* CompanionStore.swift */,
+				D5A2EE7FBE5EB2281745E3F8 /* GameItem.swift */,
+				BE07866F26D8703C55129623 /* Keychain.swift */,
 				84729BCEF9207EB1402B5442 /* Sunlight */,
 				417041E8BDB2C87BDA59E6B3 /* DemoData.swift */,
 				33044B7FBECA5F41C3EB4973 /* Gamepad.swift */,
@@ -1005,6 +1020,11 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				70F1DD079D409DB380921C54 /* CompanionView.swift in Sources */,
+				4236A3107B2EC7AF16174903 /* DownloadsView.swift in Sources */,
+				EBE155784365E2CBA598034A /* CompanionStore.swift in Sources */,
+				3C62BB96374328D7138922F4 /* GameItem.swift in Sources */,
+				C5B8BEE1DC346AD8A4D1D23B /* Keychain.swift in Sources */,
 				A1FCC1D2FDE9DF4444D233C9 /* SunlightFormat.swift in Sources */,
 				09ADFBFC557050682349E9C3 /* SunlightDiscovery.swift in Sources */,
 				6D5A1F9E08A943A4DD2CAC6F /* SunlightPairing.swift in Sources */,

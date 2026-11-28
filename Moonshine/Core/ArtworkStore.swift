@@ -84,6 +84,48 @@ final class ArtworkStore: ObservableObject {
         return nil
     }
 
+    /// An image at a URL (Sunlight's artwork), cached on disk. nil while it
+    /// downloads, then `version` changes. `fetch` downloads images that
+    /// need the companion's token and pinned certificate.
+    func image(at url: URL, fetch: ((URL) async throws -> Data)? = nil) -> UIImage? {
+        let key = url.absoluteString
+        if let cached = images.object(forKey: key as NSString) { return cached }
+        let file = fileURL(for: key)
+        if let image = UIImage(contentsOfFile: file.path) {
+            images.setObject(image, forKey: key as NSString)
+            return image
+        }
+        let start: Bool = queue.sync {
+            guard !inFlight.contains(key), !failed.contains(key) else { return false }
+            inFlight.insert(key)
+            return true
+        }
+        guard start else { return nil }
+        let finish: (Data?) -> Void = { [weak self] data in
+            guard let self else { return }
+            let ok = data.flatMap { UIImage(data: $0) } != nil
+            if ok, let data { try? data.write(to: file, options: .atomic) }
+            self.queue.sync {
+                self.inFlight.remove(key)
+                if !ok { self.failed.insert(key) }
+            }
+            DispatchQueue.main.async { self.version += 1 }
+        }
+        if let fetch {
+            Task { finish(try? await fetch(url)) }
+        } else {
+            session.dataTask(with: url) { data, response, _ in
+                finish((response as? HTTPURLResponse)?.statusCode == 200 ? data : nil)
+            }.resume()
+        }
+        return nil
+    }
+
+    /// True when the image at `url` could not be loaded (this session).
+    func hasFailed(_ url: URL) -> Bool {
+        queue.sync { failed.contains(url.absoluteString) }
+    }
+
     /// Checks a key against the API. Calls back on the main thread.
     func test(key: String, completion: @escaping (Bool) -> Void) {
         var request = URLRequest(url: api.appendingPathComponent("search/autocomplete/celeste"))

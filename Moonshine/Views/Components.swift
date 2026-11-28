@@ -5,22 +5,27 @@
 
 import SwiftUI
 
-/// Box art, or a generated cover when the PC has none.
+/// The cover of a game: Sunlight's, SteamGridDB's, Sunshine's box art,
+/// or a generated one.
 struct CoverArt: View {
-    let app: TemporaryApp
+    let item: GameItem
     @EnvironmentObject private var store: HostStore
     @EnvironmentObject private var artwork: ArtworkStore
+    @EnvironmentObject private var companion: CompanionStore
+
+    init(item: GameItem) { self.item = item }
+    init(app: TemporaryApp) { item = GameItem(app: app) }
 
     var body: some View {
         let _ = (store.artVersion, artwork.version)
-        if let image = artwork.image(.grid, for: app.name ?? "") ?? store.boxArt(for: app) {
+        if let image = artwork.image(.grid, for: item, companion: companion) ?? item.app.flatMap({ store.boxArt(for: $0) }) {
             // A filled image reports its filled size: keep it in an overlay so
             // the cover takes the size it is given, whatever the art's shape.
             Color.clear
                 .overlay { Image(uiImage: image).resizable().scaledToFill() }
                 .clipped()
         } else {
-            GeneratedCover(title: app.name ?? "?")
+            GeneratedCover(title: item.name.isEmpty ? "?" : item.name)
         }
     }
 }
@@ -273,9 +278,36 @@ func step(_ index: Int, by delta: Int, count: Int) -> Int {
 }
 
 extension HostStore {
-    /// The wide background of a game: SteamGridDB hero, else its cover.
-    func backdrop(for app: TemporaryApp?, artwork: ArtworkStore) -> UIImage? {
-        guard let app else { return nil }
-        return artwork.image(.hero, for: app.name ?? "") ?? artwork.image(.grid, for: app.name ?? "") ?? boxArt(for: app)
+    /// The wide background of a game: hero art, else its cover.
+    func backdrop(for item: GameItem?, artwork: ArtworkStore, companion: CompanionStore) -> UIImage? {
+        guard let item else { return nil }
+        return artwork.image(.hero, for: item, companion: companion)
+            ?? artwork.image(.grid, for: item, companion: companion)
+            ?? item.app.flatMap { boxArt(for: $0) }
+    }
+}
+
+extension ArtworkStore {
+    /// Sunlight's artwork first (its own, or SteamGridDB's found on the
+    /// PC), then SteamGridDB by name with the key set in Moonshine.
+    func image(_ kind: Kind, for item: GameItem, companion: CompanionStore) -> UIImage? {
+        let art = item.remote?.artwork
+        let value: String?
+        switch kind {
+        case .grid: value = art?.portrait
+        case .hero: value = art?.hero
+        case .logo: value = art?.logo
+        }
+        if let source = companion.artworkSource(value) {
+            if let image = image(at: source.url, fetch: source.fetch) { return image }
+            // Still loading: wait for it rather than flash another image.
+            if !hasFailed(source.url) { return nil }
+        }
+        return image(kind, for: item.name)
+    }
+
+    /// True when the hero of `item` comes from Moonshine's SteamGridDB key.
+    func heroIsFromSteamGridDB(_ item: GameItem) -> Bool {
+        (item.remote?.artwork?.hero ?? "").isEmpty && image(.hero, for: item.name) != nil
     }
 }

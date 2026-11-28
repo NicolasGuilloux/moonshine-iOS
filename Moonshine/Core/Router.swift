@@ -18,6 +18,8 @@ enum Route: Hashable {
     case settings
     case artwork
     case bitrate(hostID: String?, appID: String?)
+    /// Sunlight, the companion of the selected PC: status, pairing, address.
+    case companion
 }
 
 final class Router: ObservableObject {

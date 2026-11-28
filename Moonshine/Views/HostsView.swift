@@ -8,6 +8,7 @@ import SwiftUI
 struct HostsView: View {
     @EnvironmentObject private var store: HostStore
     @EnvironmentObject private var router: Router
+    @EnvironmentObject private var companion: CompanionStore
 
     @SwiftUI.State private var focus = 0
     @SwiftUI.State private var confirmRemove: String?
@@ -71,6 +72,7 @@ struct HostsView: View {
             parts.append(host.pairState == .paired ? "appairé" : "non appairé")
         }
         if let address = host.activeAddress { parts.append(address) }
+        if let record = companion.records[host.uuid] { parts.append(record.paired ? "Sunlight" : "Sunlight à appairer") }
         if let game = store.runningGame(on: host)?.name { parts.append("joue à \(game)") }
         return parts.joined(separator: " · ")
     }

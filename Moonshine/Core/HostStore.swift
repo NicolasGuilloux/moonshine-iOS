@@ -33,7 +33,9 @@ final class HostStore: NSObject, ObservableObject {
     @Published private(set) var lastSync: Date?
     /// The game being launched, shown over the interface until the stream
     /// view takes over.
-    @Published var launching: TemporaryApp?
+    @Published var launching: GameItem?
+    /// Set while Sunlight queues the game on the PC, before the stream.
+    @Published var queueingOnPC = false
     /// Set while the launch closes the app already running on the PC.
     @Published var closingName: String?
     /// A launch waiting for the user to close the app running on the PC.
@@ -84,7 +86,7 @@ final class HostStore: NSObject, ObservableObject {
                            name: UIApplication.willResignActiveNotification, object: nil)
     }
 
-    private var isStreaming = false
+    private(set) var isStreaming = false
 
     @objc private func enteredForeground() {
         guard started, !isStreaming else { return }
@@ -335,8 +337,16 @@ final class HostStore: NSObject, ObservableObject {
         defaults.double(forKey: "ms.played.\(app.host?.uuid ?? "").\(app.id ?? "")")
     }
 
-    func markPlayed(_ app: TemporaryApp) {
-        defaults.set(Date().timeIntervalSince1970, forKey: "ms.played.\(app.host?.uuid ?? "").\(app.id ?? "")")
+    /// The last session started from Moonshine, or the one Sunlight
+    /// reports (Steam knows games played from elsewhere), whichever is later.
+    func lastPlayed(_ item: GameItem) -> Double {
+        let local = defaults.double(forKey: "ms.played.\(item.hostID).\(item.id)")
+        let remote = SunlightJSON.valid(item.remote?.lastPlayed)?.timeIntervalSince1970 ?? 0
+        return max(local, remote)
+    }
+
+    func markPlayed(_ item: GameItem) {
+        defaults.set(Date().timeIntervalSince1970, forKey: "ms.played.\(item.hostID).\(item.id)")
         objectWillChange.send()   // the home sorts by last played
     }
 
@@ -486,10 +496,10 @@ final class BoxArtCache {
     }
 }
 
-/// "Fermer <running> pour lancer <app> ?"
+/// "Fermer <running> pour lancer <item> ?"
 struct SwitchRequest {
-    let app: TemporaryApp
-    /// The running app, or nil when the PC runs an app it does not list.
-    let running: TemporaryApp?
+    let item: GameItem
+    /// The running game, or nil when the PC runs an app it does not list.
+    let running: GameItem?
     let bitrateKbps: Int?
 }

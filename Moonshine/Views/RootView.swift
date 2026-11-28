@@ -32,8 +32,8 @@ struct RootView: View {
             }
         }
         .overlay {
-            if let app = store.launching {
-                LaunchOverlay(app: app)
+            if let item = store.launching {
+                LaunchOverlay(item: item)
                     .transition(.opacity)
                     .zIndex(50)
             }
@@ -46,7 +46,7 @@ struct RootView: View {
             }
         }
         .animation(.easeInOut(duration: 0.25), value: store.launching?.id)
-        .animation(.easeInOut(duration: 0.2), value: store.switchRequest?.app.id)
+        .animation(.easeInOut(duration: 0.2), value: store.switchRequest?.item.id)
         .preferredColorScheme(.dark)
         .onChange(of: store.pairing) { _, state in
             if state != .idle, router.top != .pairing { router.push(.pairing) }
@@ -66,6 +66,7 @@ struct RootView: View {
         case .settings: SettingsView()
         case .artwork: ArtworkSettingsView()
         case .bitrate(let hostID, let appID): BitrateView(hostID: hostID, appID: appID)
+        case .companion: CompanionView()
         }
     }
 }
@@ -74,20 +75,21 @@ struct RootView: View {
 /// takes over. Moonlight reports the connection stages inside the stream
 /// view, so only the first step is live here; the next ones stay pending.
 struct LaunchOverlay: View {
-    let app: TemporaryApp
+    let item: GameItem
     @EnvironmentObject private var store: HostStore
     @Environment(\.launcher) private var launcher
     @SwiftUI.State private var start = Date()
 
     var body: some View {
-        let pcName = app.host?.name ?? "le PC"
+        let host = store.hosts.first { $0.uuid == item.hostID }
+        let pcName = host?.name ?? "le PC"
         ZStack {
             Rectangle().fill(.ultraThinMaterial).environment(\.colorScheme, .dark).ignoresSafeArea()
             Color(red: 0.02, green: 0.02, blue: 0.04).opacity(0.45).ignoresSafeArea()
             TimelineView(.periodic(from: start, by: 0.1)) { context in
                 let elapsed = context.date.timeIntervalSince(start)
                 VStack(spacing: 18) {
-                    CoverArt(app: app)
+                    CoverArt(item: item)
                         .frame(width: 130, height: 195)
                         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                         .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.white.opacity(0.16)))
@@ -95,7 +97,7 @@ struct LaunchOverlay: View {
                     VStack(spacing: 4) {
                         Text("Lancement sur \(pcName) · 0:\(String(format: "%02d", Int(elapsed)))")
                             .font(.system(size: 13)).foregroundStyle(Theme.textDim).monospacedDigit()
-                        Text(app.name ?? "")
+                        Text(item.name)
                             .font(.system(size: 24, weight: .bold)).tracking(-0.3)
                             .multilineTextAlignment(.center)
                     }
@@ -103,8 +105,12 @@ struct LaunchOverlay: View {
                         if let closing = store.closingName {
                             step("Fermeture de \(closing)", active: true, spin: elapsed)
                         }
-                        step("Connexion à \(pcName)\(app.host?.activeAddress.map { " (\($0))" } ?? "")", active: store.closingName == nil, spin: elapsed)
-                        step("Démarrage de \(app.name ?? "")", active: false, spin: elapsed)
+                        if item.app == nil {
+                            step("Préparation de \(item.name) sur \(pcName)", active: store.closingName == nil && store.queueingOnPC, spin: elapsed)
+                        }
+                        step("Connexion à \(pcName)\(host?.activeAddress.map { " (\($0))" } ?? "")",
+                             active: store.closingName == nil && !store.queueingOnPC, spin: elapsed)
+                        step("Démarrage de \(item.name)", active: false, spin: elapsed)
                         step("En attente de la fenêtre du jeu", active: false, spin: elapsed)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -127,7 +133,7 @@ struct LaunchOverlay: View {
             }
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Lancement de \(app.name ?? "")")
+        .accessibilityLabel("Lancement de \(item.name)")
         .onReceive(Gamepad.shared.events) { button in
             // Next turn: screens skip pad events while this is up, and
             // closing it now would let them handle this B as well.
@@ -156,11 +162,12 @@ struct LaunchOverlay: View {
 /// Asks to close the app running on the PC before launching another one.
 struct SwitchPrompt: View {
     let request: SwitchRequest
+    @EnvironmentObject private var store: HostStore
     @Environment(\.launcher) private var launcher
     @ObservedObject private var pad = Gamepad.shared
 
     var body: some View {
-        let pcName = request.app.host?.name ?? "le PC"
+        let pcName = store.hosts.first { $0.uuid == request.item.hostID }?.name ?? "le PC"
         let runningName = request.running?.name ?? "Une autre application"
         ZStack {
             Color.black.opacity(0.55).ignoresSafeArea()
@@ -168,12 +175,12 @@ struct SwitchPrompt: View {
             VStack(spacing: 18) {
                 HStack(spacing: -28) {
                     if let running = request.running { cover(running).rotationEffect(.degrees(-6)) }
-                    cover(request.app).rotationEffect(.degrees(request.running == nil ? 0 : 6))
+                    cover(request.item).rotationEffect(.degrees(request.running == nil ? 0 : 6))
                 }
                 VStack(spacing: 6) {
                     Text("\(runningName) est en cours")
                         .font(.system(size: 21, weight: .bold)).tracking(-0.3)
-                    Text("Ferme-le sur \(pcName) pour lancer \(request.app.name ?? "ce jeu"). Une partie non sauvegardée sera perdue.")
+                    Text("Ferme-le sur \(pcName) pour lancer \(request.item.name). Une partie non sauvegardée sera perdue.")
                         .font(.system(size: 14)).foregroundStyle(Theme.textDim)
                 }
                 .multilineTextAlignment(.center)
@@ -217,8 +224,8 @@ struct SwitchPrompt: View {
         }
     }
 
-    private func cover(_ app: TemporaryApp) -> some View {
-        CoverArt(app: app)
+    private func cover(_ item: GameItem) -> some View {
+        CoverArt(item: item)
             .frame(width: 96, height: 144)
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.white.opacity(0.16)))

@@ -29,6 +29,79 @@ enum DemoData {
         store.installDemo([pc, laptop], selected: pc)
     }
 
+    /// With -MoonshineSunlight: a paired companion with installed games,
+    /// games to install and downloads in every state. Artwork comes from
+    /// the public Steam CDN.
+    static func installSunlight(in companion: CompanionStore) {
+        func art(_ appid: Int) -> SunlightArtwork {
+            let base = "https://cdn.cloudflare.steamstatic.com/steam/apps/\(appid)/"
+            return SunlightArtwork(portrait: base + "library_600x900.jpg", hero: base + "library_hero.jpg", logo: base + "logo.png")
+        }
+        func game(_ appid: Int, _ name: String, _ state: SunlightGameState, size: Int64? = nil, playtime: Int64? = nil,
+                  categories: [String], tags: [String] = [], progress: SunlightProgress? = nil) -> SunlightGame {
+            SunlightGame(provider: "steam", id: "\(appid)", name: name, installed: state == .installed, owned: true, state: state,
+                         sizeOnDisk: size, library: state == .installed ? "/mnt/games/SteamLibrary" : nil,
+                         playtimeMinutes: playtime, artwork: art(appid), progress: progress, steamAppID: appid,
+                         categories: categories, tags: tags)
+        }
+        let gb: Int64 = 1_000_000_000
+        let silksong = SunlightProgress(bytesDownloaded: 3 * gb + 200_000_000, bytesTotal: 7 * gb + 600_000_000, percent: 42,
+                                        speedBps: 31_457_280, etaSeconds: 146)
+        let portal = SunlightProgress(bytesDownloaded: 9 * gb, bytesTotal: 12 * gb, percent: 75, speedBps: 0, etaSeconds: 0)
+        let games = [
+            {
+                var g = game(1145350, "Hades II", .installed, size: 9 * gb, playtime: 2_310, categories: ["Action", "RPG", "Indépendant"],
+                             tags: ["Solo", "Manette complète"])
+                g.favorite = true
+                return g
+            }(),
+            game(1245620, "Elden Ring", .installed, size: 60 * gb, playtime: 8_042, categories: ["Action", "RPG"], tags: ["Solo", "Multijoueur"]),
+            game(504230, "Celeste", .installRequested, categories: ["Plateformes", "Indépendant"], tags: ["Solo", "Manette complète"]),
+            game(1030300, "Hollow Knight: Silksong", .downloading, categories: ["Action", "Plateformes", "Indépendant"],
+                 tags: ["Solo", "Favoris"], progress: silksong),
+            game(620, "Portal 2", .paused, categories: ["Réflexion", "Action"], tags: ["Solo", "Coopération"], progress: portal),
+            game(753640, "Outer Wilds", .notInstalled, categories: ["Aventure", "Indépendant"], tags: ["Solo"]),
+            game(632470, "Disco Elysium", .notInstalled, categories: ["RPG"], tags: ["Solo"]),
+            game(413150, "Stardew Valley", .installed, size: 600_000_000, playtime: 640, categories: ["Simulation", "RPG", "Indépendant"],
+                 tags: ["Solo", "Coopération", "Favoris"]),
+            game(1086940, "Baldur's Gate 3", .updateRequired, size: 150 * gb, playtime: 12_000, categories: ["RPG", "Aventure"],
+                 tags: ["Solo", "Coopération"]),
+            game(367520, "Hollow Knight", .notInstalled, categories: ["Action", "Plateformes", "Indépendant"], tags: ["Solo"]),
+        ]
+        let downloads = [
+            SunlightDownload(provider: "steam", id: "1030300", name: "Hollow Knight: Silksong", state: .downloading, progress: silksong,
+                             requestedAt: Date().addingTimeInterval(-300)),
+            SunlightDownload(provider: "steam", id: "504230", name: "Celeste", state: .installRequested,
+                             requestedAt: Date().addingTimeInterval(-60), hint: "Steam may be waiting for a confirmation on the PC"),
+            SunlightDownload(provider: "steam", id: "620", name: "Portal 2", state: .paused, progress: portal,
+                             requestedAt: Date().addingTimeInterval(-3600)),
+        ]
+        var hades = games[0]
+        hades.details = SunlightDetails(
+            shortDescription: nil,
+            description: "Bravez les Enfers dans ce rogue-like plein d'action, suite du célèbre Hades. Incarnez Mélinoé, princesse immortelle des Enfers, et maîtrisez la sorcellerie pour affronter le Titan du Temps.",
+            developers: ["Supergiant Games"], publishers: ["Supergiant Games"], genres: ["Action", "RPG", "Indépendant"],
+            features: ["Solo", "Manette entièrement prise en charge", "Succès Steam"], releaseDate: "25 sept. 2025", releaseYear: 2025,
+            controllerSupport: "full", metacritic: SunlightScore(score: 94),
+            screenshots: [
+                SunlightMedia(thumbnail: "https://cdn.cloudflare.steamstatic.com/steam/apps/1145350/library_hero.jpg"),
+                SunlightMedia(thumbnail: "https://cdn.cloudflare.steamstatic.com/steam/apps/1145360/library_hero.jpg"),
+            ],
+            source: "steam-store", language: "fr")
+        // What Sunlight reports for Steam: no pause nor update from the API.
+        let all = SunlightCapabilities(launch: true, stop: true, install: true, metadata: true, artwork: true,
+                                       cancel: true, pause: false, update: false)
+        let record = CompanionRecord(serverID: "demo-sunlight", name: "Tour Gaming",
+                                     endpoint: SunlightEndpoint(host: "192.168.1.20"), fingerprint: "ab12cd34ef56ab12cd34ef56ab12cd34",
+                                     sunshineID: "demo-1", paired: true, version: "0.4.0")
+        let system = SunlightSystem(name: "Tour Gaming", version: "0.4.0", platform: "linux/amd64", libraries: [
+            SunlightLibrary(provider: "steam", path: "/mnt/games/SteamLibrary", totalBytes: 2_000 * gb, freeBytes: 612 * gb, games: 41),
+            SunlightLibrary(provider: "steam", path: "/home/default/.local/share/Steam", totalBytes: 500 * gb, freeBytes: 38 * gb, games: 6),
+        ])
+        companion.installDemo(hostID: "demo-1", record: record, games: games, downloads: downloads,
+                              capabilities: ["steam": all], details: [hades.key: hades], system: system)
+    }
+
     /// -MoonshineRoute game|hosts|addHost|settings|bitrate|pairing opens a screen.
     static func openRoute(from arguments: [String], in router: Router) {
         guard let i = arguments.firstIndex(of: "-MoonshineRoute"), i + 1 < arguments.count else { return }
@@ -40,6 +113,10 @@ enum DemoData {
         case "settings": router.push(.settings)
         case "artwork": router.push(.artwork)
         case "bitrate": router.push(.bitrate(hostID: nil, appID: nil))
+        case "companion": router.push(.companion)
+        case "sunlightGame": router.push(.game(hostID: "demo-1", appID: "1"))
+        case "download": router.push(.game(hostID: "demo-1", appID: "sunlight:steam/1030300"))
+        case "toInstall": router.push(.game(hostID: "demo-1", appID: "sunlight:steam/753640"))
         default: break
         }
     }

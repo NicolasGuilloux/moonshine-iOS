@@ -13,13 +13,15 @@ import SwiftUI
         let prefs = StreamPrefs()
         let router = Router()
         let artwork = ArtworkStore()
-        let launcher = StreamLauncher(store: store, prefs: prefs)
+        let companion = CompanionStore(store: store)
+        let launcher = StreamLauncher(store: store, prefs: prefs, companion: companion)
 
         let root = RootView()
             .environmentObject(store)
             .environmentObject(prefs)
             .environmentObject(router)
             .environmentObject(artwork)
+            .environmentObject(companion)
             .environment(\.launcher, launcher)
         let hosting = UIHostingController(rootView: root)
         hosting.view.backgroundColor = UIColor(Theme.background)
@@ -53,32 +55,51 @@ import SwiftUI
         }
         if arguments.contains("-MoonshineDemo") {
             DemoData.install(in: store)
+            if arguments.contains("-MoonshineSunlight") { DemoData.installSunlight(in: companion) }
             DemoData.openRoute(from: arguments, in: router)
+            // Demo PCs with a real Sunlight (discovery, pairing, library):
+            // run it with a sunshine_state.json whose uniqueid is "demo-1".
+            if arguments.contains("-MoonshineSunlightLive") {
+                companion.start()
+                // -MoonshineAutoPair: show a PIN as soon as it is found.
+                if arguments.contains("-MoonshineAutoPair") { autoPair(companion: companion, attempts: 40) }
+            }
             return navigation
         }
         // -MoonshineRoute also works with real PCs, to review a screen with
         // real data; "game" opens the first game once the list has loaded.
         if let i = arguments.firstIndex(of: "-MoonshineRoute"), i + 1 < arguments.count {
             if arguments[i + 1] == "game" {
-                openFirstGame(store: store, router: router, attempts: 20)
+                openFirstGame(companion: companion, router: router, attempts: 20)
             } else {
                 DemoData.openRoute(from: arguments, in: router)
             }
         }
         #endif
         store.start()
+        companion.start()
         return navigation
     }
 }
 
 #if DEBUG
 extension MoonshineRoot {
-    fileprivate static func openFirstGame(store: HostStore, router: Router, attempts: Int) {
+    fileprivate static func autoPair(companion: CompanionStore, attempts: Int) {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-            if let app = store.games.first, let host = app.host, let id = app.id {
-                router.push(.game(hostID: host.uuid, appID: id))
+            if companion.status == .unpaired {
+                companion.startPairing()
             } else if attempts > 0 {
-                openFirstGame(store: store, router: router, attempts: attempts - 1)
+                autoPair(companion: companion, attempts: attempts - 1)
+            }
+        }
+    }
+
+    fileprivate static func openFirstGame(companion: CompanionStore, router: Router, attempts: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            if let item = companion.items.first {
+                router.push(.game(hostID: item.hostID, appID: item.id))
+            } else if attempts > 0 {
+                openFirstGame(companion: companion, router: router, attempts: attempts - 1)
             }
         }
     }
