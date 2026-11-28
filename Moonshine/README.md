@@ -12,8 +12,14 @@ art and the stream view.
 - `Core/`: controller input (`Gamepad`), the screen stack (`Router`), the
   bridge to Moonlight's engine (`HostStore`), stream settings and bitrate
   presets (`StreamPrefs`), stream launch (`StreamLauncher`).
-- `Views/`: library, game page, PCs, pairing, add a PC (on-screen keyboard),
-  settings, bitrate.
+- `Core/Sunlight/`: the client of the Sunlight companion API (models,
+  certificate pinning, Server-Sent Events, PIN pairing, Bonjour discovery,
+  French formatting). It builds on its own as the `SunlightKit` package.
+- `Core/CompanionStore`: Sunlight for the selected PC (discovery, pairing,
+  live library, actions); `GameItem` merges a Sunshine app with a Sunlight
+  game; `Keychain` keeps the tokens.
+- `Views/`: library, game page, downloads, Sunlight, PCs, pairing, add a PC
+  (on-screen keyboard), settings, bitrate.
 - `Bridge/`: Objective-C helpers. `MSStreamConfigFactory` builds the stream
   configuration (ported from `MainFrameViewController`) and creates the
   stream view controller, whose header cannot be in the bridging header.
@@ -33,20 +39,54 @@ art and the stream view.
 The bitrate is fixed when a stream starts (moonlight-common-c has no way
 to change it during a stream).
 
+## Sunlight
+
+[Sunlight](https://github.com/NicolasGuilloux/sunlight) runs next to
+Sunshine on the PC and lists every owned game, installed or not. With it,
+Moonshine shows the whole library, installs, cancels and uninstalls games
+without a stream, follows downloads live and shows metadata and artwork.
+Without it, Moonshine works as before, with Sunshine's apps only.
+
+- **Finding it.** Bonjour `_moonshine._tcp`, tied to the selected PC by the
+  `sunshine_id` TXT entry (Sunshine's unique id), or else by the same IP.
+  The Sunlight screen (Options, Sunlight) also takes an address by hand.
+- **Pairing.** Moonshine shows a 4-digit PIN that the owner approves on the
+  PC (`sunlight pair approve <PIN>` or the web UI). The token goes to the
+  Keychain and the certificate fingerprint is pinned; a `401` deletes the
+  token and the PC goes back to "à appairer".
+- **Launching.** A game that is not a Sunshine app is queued with
+  `POST .../launch`, then Moonshine streams the Sunshine app Sunlight
+  names (`Sunlight` by default). A game that is also a Sunshine app is
+  streamed directly.
+- **Optional features.** Cancel, unpair, play history, favorites and hidden
+  games, disk space and launch options are used only when `/v1/info` lists
+  them in `features`, and actions a provider cannot do (pause, update for
+  Steam) stay greyed.
+
+Tests of the client: `cd Moonshine && swift test`.
+
 ## Demo mode
 
 Debug builds accept `-MoonshineDemo` (fake PCs and games),
-`-MoonshineRoute game|hosts|addHost|settings|artwork|bitrate`,
-`-MoonshineTab options|library`, `-MoonshineSearch`, `-MoonshineLaunch`, `-MoonshineSwitch`,
+`-MoonshineRoute game|hosts|addHost|settings|artwork|bitrate|companion|sunlightGame|download|toInstall`,
+`-MoonshineTab options|library|downloads`, `-MoonshineSearch`, `-MoonshineLaunch`, `-MoonshineSwitch`,
 `-MoonshinePick N`, `-MoonshineLandscape`, `-MoonshinePortrait` and `-MoonshineRotate`. Without `-MoonshineDemo` they open the screen with
 the real PCs, to review it with real games.
 
+With `-MoonshineDemo`, `-MoonshineSunlight` adds a paired Sunlight with
+games in every state. `-MoonshineSunlightLive` uses a real Sunlight
+instead (start it with a `sunshine_state.json` whose `root.uniqueid` is
+`demo-1`), and `-MoonshineAutoPair` shows a PIN as soon as it is found.
+
 ## Greyed features
 
-The design also shows what needs a companion on the PC: installing games
-("À installer", Downloads), game metadata (genre, description, size, play
-time) and the later launch steps. They are drawn greyed and do nothing
-until that exists.
+Some things are drawn greyed and do nothing:
+
+- Without Sunlight: the Downloads tab, the "À installer" filter and the
+  Sunlight-only details of a game page.
+- With Sunlight, when the provider or the server cannot do it: pause and
+  resume, update, cancelling (servers without `cancel`), and choosing the
+  library to install into (`install_library`).
 
 ## License
 
