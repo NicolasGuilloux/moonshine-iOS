@@ -382,6 +382,8 @@ struct SunlightPendingLaunch: Codable, Equatable {
         case gameID = "game_id"
         case expiresAt = "expires_at"
     }
+
+    var key: SunlightGameKey { SunlightGameKey(provider: provider, id: gameID) }
 }
 
 /// POST /v1/games/{provider}/{id}/launch (202).

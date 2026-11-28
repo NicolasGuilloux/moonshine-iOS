@@ -103,7 +103,10 @@ final class SunlightEventsTests: XCTestCase {
         let marks = event("marks.updated", #"{"provider": "steam", "id": "570", "name": "Dota 2", "favorite": true, "hidden": false}"#)
         XCTAssertEqual(marks, .marksUpdated(SunlightMarks(provider: "steam", id: "570", name: "Dota 2", favorite: true, hidden: false)))
 
-        // Not handled by name: kept as "other", and the stream goes on.
-        XCTAssertEqual(event("game.launch_cancelled", #"{"provider": "steam", "id": "570"}"#), .other(type: "game.launch_cancelled"))
+        let cancelled = event("game.launch_cancelled", #"{"provider": "steam", "game_id": "570", "name": "Dota 2", "queued_at": "2026-11-28T10:00:00Z"}"#)
+        XCTAssertEqual(cancelled, .launchCancelled(SunlightPendingLaunch(provider: "steam", gameID: "570", name: "Dota 2", expiresAt: nil)))
+
+        // Unknown events are kept as "other", and the stream goes on.
+        XCTAssertEqual(event("game.launch_postponed", #"{"provider": "steam"}"#), .other(type: "game.launch_postponed"))
     }
 }

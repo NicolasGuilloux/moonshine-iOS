@@ -172,7 +172,18 @@ final class StreamLauncher {
             }
             self.store.queueingOnPC = false
             switch result {
-            case .success:
+            case .success(let answer):
+                // Sunshine runs the Sunlight app for another game: streaming
+                // it would resume that game. Drop the queue and ask first.
+                if let other = answer.running.first, let host = self.streamApp(for: item)?.host,
+                   let current = host.currentGame, current != "0",
+                   let running = self.store.runningGame(on: host), self.companion.isLauncherApp(running) {
+                    self.companion.cancelQueuedLaunch(item)
+                    self.store.launching = nil
+                    let runningItem = self.companion.item(for: other.key) ?? self.companion.sessionItem
+                    self.store.switchRequest = SwitchRequest(item: item, running: runningItem, bitrateKbps: bitrateKbps)
+                    return
+                }
                 self.startStream(item, bitrateKbps: bitrateKbps)
             case .failure(let error):
                 self.store.launching = nil

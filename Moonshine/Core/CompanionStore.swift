@@ -432,6 +432,12 @@ final class CompanionStore: ObservableObject {
             }
         case .marksUpdated(let marks):
             patch(marks.key) { $0.favorite = marks.favorite; $0.hidden = marks.hidden }
+        case .launchCancelled(let launch):
+            // Dropped elsewhere (web UI, another device) while this one
+            // still waits to stream it.
+            if store.launching?.key == launch.key {
+                store.show("Le lancement de \(launch.name ?? "ce jeu") a été annulé sur le PC.", error: true)
+            }
         case .launchRequested, .other:
             break
         }
@@ -636,20 +642,32 @@ final class CompanionStore: ObservableObject {
     }
 
     /// Queues the game on the PC; calls back with the Sunshine app to stream.
-    func queueLaunch(_ item: GameItem, completion: @escaping (Result<String, Error>) -> Void) {
+    /// How long the PC keeps a queued launch waiting for the stream
+    /// ("launch_options"): room for a slow Sunshine start.
+    static let launchTimeoutSeconds = 180
+
+    /// Queues `item`; the result is the Sunshine app to stream and the
+    /// other games' live sessions ("launch_options"), which Sunshine would
+    /// resume instead.
+    func queueLaunch(_ item: GameItem, completion: @escaping (Result<(app: String, running: [SunlightSession]), Error>) -> Void) {
         guard let key = item.key, let client, let hostID = connectedHostID else {
             completion(.failure(SunlightError.transport("Sunlight injoignable")))
             return
         }
         Task { @MainActor in
             do {
-                let answer = try await client.launch(key)
+                let timeout = self.supports("launch_options") ? Self.launchTimeoutSeconds : nil
+                let answer = try await client.launch(key, timeoutSeconds: timeout)
                 let app = answer.sunshineApp ?? Self.defaultSunshineApp
                 if self.records[hostID]?.sunshineApp != app {
                     self.update(hostID) { $0.sunshineApp = app }
                     self.rebuildItems()
                 }
-                completion(.success(app))
+                let running = (answer.running ?? []).filter { $0.isLive && $0.key != key }
+                for session in running where !self.sessions.contains(where: { $0.id == session.id }) {
+                    self.sessions.append(session)
+                }
+                completion(.success((app: app, running: running)))
             } catch {
                 if case .unauthorized = error as? SunlightError { self.failed(error, hostID: hostID) }
                 completion(.failure(error))

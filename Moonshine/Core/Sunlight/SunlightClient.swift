@@ -330,8 +330,10 @@ final class SunlightClient {
         _ = try await send(request("POST", gamePath(key) + "/update"))
     }
 
-    func launch(_ key: SunlightGameKey) async throws -> SunlightLaunchResponse {
-        try await post(gamePath(key) + "/launch")
+    /// Queues the game for the Sunlight app. `timeoutSeconds` (servers with
+    /// "launch_options") is how long the PC waits for the stream.
+    func launch(_ key: SunlightGameKey, timeoutSeconds: Int? = nil) async throws -> SunlightLaunchResponse {
+        try await post(gamePath(key) + "/launch", body: timeoutSeconds.map { ["timeout_seconds": $0] })
     }
 
     /// Drops a queued launch ("launch_options").
