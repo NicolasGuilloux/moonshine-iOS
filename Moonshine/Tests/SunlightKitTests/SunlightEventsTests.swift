@@ -89,4 +89,21 @@ final class SunlightEventsTests: XCTestCase {
         let e = SunlightEvent.decode(SSEMessage(event: "message", data: #"{"type": "library.changed"}"#, id: nil))
         XCTAssertEqual(e, .libraryChanged)
     }
+
+    func testActivityAndMarksEvents() {
+        let activity = event("activity.updated", """
+        {"provider": "steam", "id": "570", "name": "Dota 2",
+         "activity": {"last_played": "2026-11-28T21:40:00Z", "last_session_seconds": 5400, "total_seconds": 72000, "sessions": 14},
+         "session": {"session_id": "40a478e645e7bc6f", "provider": "steam", "game_id": "570", "seconds": 5400, "end_reason": "exited"}}
+        """)
+        guard case .activityUpdated(let update) = activity else { return XCTFail("\(activity)") }
+        XCTAssertEqual(update.key, SunlightGameKey(provider: "steam", id: "570"))
+        XCTAssertEqual(update.activity?.sessions, 14)
+
+        let marks = event("marks.updated", #"{"provider": "steam", "id": "570", "name": "Dota 2", "favorite": true, "hidden": false}"#)
+        XCTAssertEqual(marks, .marksUpdated(SunlightMarks(provider: "steam", id: "570", name: "Dota 2", favorite: true, hidden: false)))
+
+        // Not handled by name: kept as "other", and the stream goes on.
+        XCTAssertEqual(event("game.launch_cancelled", #"{"provider": "steam", "id": "570"}"#), .other(type: "game.launch_cancelled"))
+    }
 }

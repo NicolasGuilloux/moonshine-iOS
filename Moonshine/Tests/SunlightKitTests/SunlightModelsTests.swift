@@ -197,4 +197,63 @@ final class SunlightModelsTests: XCTestCase {
         XCTAssertNil(bare.sunshineID)
         XCTAssertEqual(bare.id, "Old")
     }
+
+    // MARK: Additions listed in /v1/info "features"
+
+    func testFeaturesActivityAndMarks() throws {
+        let info = try SunlightJSON.decoder().decode(SunlightInfo.self, from: Data("""
+        {"name": "PC", "id": "s", "api_version": 2, "features": ["cancel", "unpair", "activity", "marks"]}
+        """.utf8))
+        XCTAssertEqual(info.features, ["cancel", "unpair", "activity", "marks"])
+
+        let game = try SunlightJSON.decoder().decode(SunlightGame.self, from: Data("""
+        {"provider": "steam", "id": "570", "name": "Dota 2", "installed": true, "favorite": true,
+         "activity": {"last_played": "2026-11-28T21:40:00Z", "last_session_seconds": 5400, "total_seconds": 72000, "sessions": 14}}
+        """.utf8))
+        XCTAssertEqual(game.favorite, true)
+        XCTAssertNil(game.hidden)
+        XCTAssertEqual(game.activity?.lastSessionSeconds, 5400)
+        XCTAssertEqual(game.activity?.totalSeconds, 72000)
+        XCTAssertEqual(game.activity?.sessions, 14)
+        XCTAssertEqual(game.activity?.lastPlayed, SunlightJSON.date(from: "2026-11-28T21:40:00Z"))
+
+        let marks = try SunlightJSON.decoder().decode(SunlightMarks.self, from: Data("""
+        {"provider": "steam", "id": "570", "name": "Dota 2", "favorite": false, "hidden": true}
+        """.utf8))
+        XCTAssertEqual(marks.key, SunlightGameKey(provider: "steam", id: "570"))
+        XCTAssertEqual(marks.hidden, true)
+    }
+
+    func testLibrariesFromReadme() throws {
+        let libraries = try SunlightJSON.decoder().decode(SunlightLibraries.self, from: Data("""
+        {"libraries": [{"provider": "steam", "path": "/home/steamheadless/.local/share/Steam", "total_bytes": 500107862016,
+                        "free_bytes": 120034123776, "used_bytes": 210453397504, "disk_id": "2049", "games": 12},
+                       {"provider": "steam", "path": "/mnt/games/GameLibrary/Steam", "label": "Games", "total_bytes": 4000787030016,
+                        "free_bytes": 1820000000000, "used_bytes": 1500000000000, "disk_id": "2065", "games": 48}],
+         "disks": [{"id": "2049", "total_bytes": 500107862016, "free_bytes": 120034123776, "used_bytes": 210453397504,
+                    "libraries": ["/home/steamheadless/.local/share/Steam"]}, {"id": "2065", "...": "..."}],
+         "total_bytes": 4500894892032, "free_bytes": 1940034123776, "used_bytes": 1710453397504}
+        """.utf8))
+        XCTAssertEqual(libraries.libraries?.count, 2)
+        XCTAssertEqual(libraries.libraries?.last?.label, "Games")
+        XCTAssertEqual(libraries.libraries?.first?.usedBytes, 210453397504)
+        XCTAssertEqual(libraries.libraries?.first?.diskID, "2049")
+        XCTAssertEqual(libraries.disks?.map(\.id), ["2049", "2065"])
+        XCTAssertNil(libraries.disks?.last?.totalBytes)
+        XCTAssertEqual(libraries.freeBytes, 1940034123776)
+    }
+
+    func testLaunchAnswerWithRunningSessions() throws {
+        let answer = try SunlightJSON.decoder().decode(SunlightLaunchResponse.self, from: Data("""
+        {"pending": {"provider": "steam", "game_id": "570", "name": "Dota 2", "queued_at": "2026-11-28T10:00:00Z", "expires_at": "2026-11-28T10:02:00Z"},
+         "sunshine_app": "Sunlight",
+         "running": [{"id": "a1", "provider": "steam", "game_id": "1145360", "name": "Hades", "state": "running", "started_at": "2026-11-28T09:00:00Z"}]}
+        """.utf8))
+        XCTAssertEqual(answer.sunshineApp, "Sunlight")
+        XCTAssertEqual(answer.running?.count, 1)
+        XCTAssertEqual(answer.running?.first?.name, "Hades")
+        // Older servers: no "running".
+        let old = try SunlightJSON.decoder().decode(SunlightLaunchResponse.self, from: Data(#"{"sunshine_app": "Sunlight"}"#.utf8))
+        XCTAssertNil(old.running)
+    }
 }

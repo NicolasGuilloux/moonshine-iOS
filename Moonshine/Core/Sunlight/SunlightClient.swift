@@ -271,8 +271,11 @@ final class SunlightClient {
                       as: SunlightGamesResponse.self).games
     }
 
-    func game(_ key: SunlightGameKey, language: String?) async throws -> SunlightGame {
-        try await get(gamePath(key), query: language.map { [URLQueryItem(name: "lang", value: $0)] } ?? [])
+    func game(_ key: SunlightGameKey, language: String?, details: Bool = true) async throws -> SunlightGame {
+        var query: [URLQueryItem] = []
+        if let language { query.append(URLQueryItem(name: "lang", value: language)) }
+        if !details { query.append(URLQueryItem(name: "details", value: "false")) }
+        return try await get(gamePath(key), query: query)
     }
 
     func downloads() async throws -> [SunlightDownload] {
@@ -283,6 +286,7 @@ final class SunlightClient {
 
     func system() async throws -> SunlightSystem { try await get("v1/system") }
 
+    @discardableResult
     func install(_ key: SunlightGameKey) async throws -> SunlightDownload? {
         let data = try await send(request("POST", gamePath(key) + "/install"))
         return try? decoder.decode(SunlightDownload.self, from: data)
@@ -311,6 +315,23 @@ final class SunlightClient {
     func launch(_ key: SunlightGameKey) async throws -> SunlightLaunchResponse {
         try await post(gamePath(key) + "/launch")
     }
+
+    /// Drops a queued launch ("launch_options").
+    func cancelLaunch(_ key: SunlightGameKey) async throws {
+        _ = try await send(request("DELETE", gamePath(key) + "/launch"))
+    }
+
+    /// Marks or unmarks a favorite ("marks").
+    func setFavorite(_ key: SunlightGameKey, _ on: Bool) async throws -> SunlightMarks {
+        try decode(try await send(request(on ? "POST" : "DELETE", gamePath(key) + "/favorite")))
+    }
+
+    /// Hides or shows a game ("marks").
+    func setHidden(_ key: SunlightGameKey, _ on: Bool) async throws -> SunlightMarks {
+        try decode(try await send(request(on ? "POST" : "DELETE", gamePath(key) + "/hidden")))
+    }
+
+    func libraries() async throws -> SunlightLibraries { try await get("v1/libraries") }
 
     func stop(_ key: SunlightGameKey) async throws {
         _ = try await send(request("POST", gamePath(key) + "/stop"))

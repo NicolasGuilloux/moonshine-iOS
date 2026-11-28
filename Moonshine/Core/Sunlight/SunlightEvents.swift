@@ -98,6 +98,15 @@ struct SunlightArtworkUpdate: Codable, Equatable {
     var key: SunlightGameKey { SunlightGameKey(provider: provider, id: id) }
 }
 
+struct SunlightActivityUpdate: Codable, Equatable {
+    var provider: String
+    var id: String
+    var name: String?
+    var activity: SunlightActivity?
+
+    var key: SunlightGameKey { SunlightGameKey(provider: provider, id: id) }
+}
+
 struct SunlightSnapshot: Codable, Equatable {
     var downloads: [SunlightDownload]?
     var sessions: [SunlightSession]?
@@ -119,6 +128,8 @@ enum SunlightEvent: Equatable {
     case artworkUpdated(SunlightArtworkUpdate)
     case metadataUpdated(SunlightGameRef)
     case launchRequested(SunlightPendingLaunch)
+    case activityUpdated(SunlightActivityUpdate)
+    case marksUpdated(SunlightMarks)
     case session(type: String, SunlightSession)
     /// An event this client does not know, or could not read.
     case other(type: String)
@@ -151,6 +162,8 @@ enum SunlightEvent: Equatable {
         case "artwork.updated": return payload(SunlightArtworkUpdate.self).map { .artworkUpdated($0) } ?? .other(type: type)
         case "metadata.updated": return payload(SunlightGameRef.self).map { .metadataUpdated($0) } ?? .other(type: type)
         case "game.launch_requested": return payload(SunlightPendingLaunch.self).map { .launchRequested($0) } ?? .other(type: type)
+        case "activity.updated": return payload(SunlightActivityUpdate.self).map { .activityUpdated($0) } ?? .other(type: type)
+        case "marks.updated": return payload(SunlightMarks.self).map { .marksUpdated($0) } ?? .other(type: type)
         case "game.starting", "game.started", "game.stopping", "game.stopped":
             return payload(SunlightSession.self).map { .session(type: type, $0) } ?? .other(type: type)
         default: return .other(type: type)

@@ -23,9 +23,12 @@ struct SunlightInfo: Decodable, Equatable {
     var sunshineID: String?
     /// True when the request carried a valid token.
     var paired: Bool?
+    /// Additions this server has: "cancel", "unpair", "activity", "marks",
+    /// "libraries", "launch_options", "release_date_iso"...
+    var features: [String]?
 
     enum CodingKeys: String, CodingKey {
-        case name, id, version, providers, fingerprint, paired
+        case name, id, version, providers, fingerprint, paired, features
         case apiVersion = "api_version"
         case sunshineID = "sunshine_id"
     }
@@ -176,10 +179,16 @@ struct SunlightGame: Codable, Equatable, Identifiable {
     var platform: String?
     var categories: [String]?
     var tags: [String]?
+    /// The user's marks, shared by every client of the PC ("marks").
+    var favorite: Bool?
+    var hidden: Bool?
+    /// Sunlight's play history of the game ("activity").
+    var activity: SunlightActivity?
     var details: SunlightDetails?
 
     enum CodingKeys: String, CodingKey {
         case provider, id, name, installed, owned, state, running, library, artwork, progress, platform, categories, tags, details
+        case favorite, hidden, activity
         case sizeOnDisk = "size_on_disk"
         case installDir = "install_dir"
         case lastPlayed = "last_played"
@@ -196,6 +205,20 @@ struct SunlightGame: Codable, Equatable, Identifiable {
     }
 
     var currentState: SunlightGameState { state ?? (installed == true ? .installed : .notInstalled) }
+}
+
+struct SunlightActivity: Codable, Equatable {
+    var lastPlayed: Date?
+    var lastSessionSeconds: Int64?
+    var totalSeconds: Int64?
+    var sessions: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case sessions
+        case lastPlayed = "last_played"
+        case lastSessionSeconds = "last_session_seconds"
+        case totalSeconds = "total_seconds"
+    }
 }
 
 struct SunlightGameKey: Hashable, Codable, CustomStringConvertible {
@@ -366,9 +389,11 @@ struct SunlightLaunchResponse: Decodable, Equatable {
     var pending: SunlightPendingLaunch?
     /// The Sunshine app to stream, which runs the queued game.
     var sunshineApp: String?
+    /// Sessions of other games ("launch_options"): Sunshine would resume them.
+    var running: [SunlightSession]?
 
     enum CodingKeys: String, CodingKey {
-        case pending
+        case pending, running
         case sunshineApp = "sunshine_app"
     }
 }
@@ -386,13 +411,58 @@ struct SunlightLibrary: Codable, Equatable {
     var label: String?
     var totalBytes: Int64?
     var freeBytes: Int64?
+    /// Space taken by its installed games ("libraries").
+    var usedBytes: Int64?
+    var diskID: String?
     var games: Int?
 
     enum CodingKeys: String, CodingKey {
         case provider, path, label, games
         case totalBytes = "total_bytes"
         case freeBytes = "free_bytes"
+        case usedBytes = "used_bytes"
+        case diskID = "disk_id"
     }
+}
+
+struct SunlightDisk: Codable, Equatable {
+    var id: String
+    var totalBytes: Int64?
+    var freeBytes: Int64?
+    var usedBytes: Int64?
+    var libraries: [String]?
+
+    enum CodingKeys: String, CodingKey {
+        case id, libraries
+        case totalBytes = "total_bytes"
+        case freeBytes = "free_bytes"
+        case usedBytes = "used_bytes"
+    }
+}
+
+/// GET /v1/libraries ("libraries").
+struct SunlightLibraries: Decodable, Equatable {
+    var libraries: [SunlightLibrary]?
+    var disks: [SunlightDisk]?
+    var totalBytes: Int64?
+    var freeBytes: Int64?
+
+    enum CodingKeys: String, CodingKey {
+        case libraries, disks
+        case totalBytes = "total_bytes"
+        case freeBytes = "free_bytes"
+    }
+}
+
+/// Answer of POST|DELETE .../favorite and .../hidden, and `marks.updated`.
+struct SunlightMarks: Codable, Equatable {
+    var provider: String
+    var id: String
+    var name: String?
+    var favorite: Bool?
+    var hidden: Bool?
+
+    var key: SunlightGameKey { SunlightGameKey(provider: provider, id: id) }
 }
 
 /// GET /v1/system (only the parts Moonshine shows).
