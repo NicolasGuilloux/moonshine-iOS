@@ -163,6 +163,12 @@ final class SunlightModelsTests: XCTestCase {
         XCTAssertNil(SunlightJSON.date(from: "..."))
     }
 
+    func testScopedAddressesMakeValidURLs() {
+        // Bonjour resolution gives "192.168.1.20%en0".
+        XCTAssertEqual(SunlightEndpoint(host: "192.168.1.20%en0", port: 47900).baseURL.absoluteString, "https://192.168.1.20:47900")
+        XCTAssertEqual(SunlightEndpoint(host: "fe80::1%en0", port: 47900).baseURL.absoluteString, "https://[fe80::1]:47900")
+    }
+
     func testEndpointParsing() {
         XCTAssertEqual(SunlightEndpoint(parsing: "192.168.1.20"), SunlightEndpoint(host: "192.168.1.20", port: 47900))
         XCTAssertEqual(SunlightEndpoint(parsing: " pc.local:1234 "), SunlightEndpoint(host: "pc.local", port: 1234))

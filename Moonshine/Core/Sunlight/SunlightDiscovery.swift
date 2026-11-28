@@ -155,10 +155,9 @@ final class SunlightBrowser {
 
     static func string(_ host: NWEndpoint.Host) -> String {
         switch host {
-        case .ipv4(let address): return "\(address)"
-        case .ipv6(let address):
-            // Drop the interface scope ("%en0"): URLs do not take it.
-            return "\(address)".split(separator: "%").first.map(String.init) ?? "\(address)"
+        // Drop the interface scope ("192.168.1.20%en0"): URLs do not take it.
+        case .ipv4(let address): return SunlightEndpoint.unscoped("\(address)")
+        case .ipv6(let address): return SunlightEndpoint.unscoped("\(address)")
         case .name(let name, _): return name
         @unknown default: return "\(host)"
         }

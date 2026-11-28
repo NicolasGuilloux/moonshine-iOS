@@ -21,9 +21,14 @@ struct SunlightEndpoint: Codable, Hashable {
     var port: Int = SunlightEndpoint.defaultPort
 
     var baseURL: URL {
-        let bare = host.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+        let bare = Self.unscoped(host.trimmingCharacters(in: CharacterSet(charactersIn: "[]")))
         let literal = bare.contains(":") ? "[\(bare)]" : bare
         return URL(string: "https://\(literal):\(port)") ?? URL(string: "https://invalid.invalid")!
+    }
+
+    /// The address without its interface scope ("%en0").
+    static func unscoped(_ address: String) -> String {
+        address.split(separator: "%", maxSplits: 1).first.map(String.init) ?? address
     }
 
     /// "192.168.1.20", "pc.local:47900", "[fe80::1]:47900".
