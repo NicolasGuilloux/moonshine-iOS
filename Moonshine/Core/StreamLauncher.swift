@@ -1,0 +1,77 @@
+//
+//  StreamLauncher.swift
+//  Moonshine
+//
+//  Starts a stream with Moonlight's stream view, in landscape, and gives
+//  the controllers back to the menus when it ends.
+//
+
+import UIKit
+
+final class RootNavigationController: UINavigationController, UINavigationControllerDelegate {
+    /// True while streaming: the stream view lays itself out in landscape.
+    var landscapeOnly = false {
+        didSet { setNeedsUpdateOfSupportedInterfaceOrientations() }
+    }
+    var onReturnToRoot: (() -> Void)?
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        delegate = self
+    }
+
+    override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
+        if landscapeOnly { return .landscape }
+        return UIDevice.current.userInterfaceIdiom == .pad ? .all : .allButUpsideDown
+    }
+    override var childForHomeIndicatorAutoHidden: UIViewController? { topViewController }
+    override var childForStatusBarHidden: UIViewController? { topViewController }
+    override var childForScreenEdgesDeferringSystemGestures: UIViewController? { topViewController }
+
+    func navigationController(_ navigationController: UINavigationController, didShow viewController: UIViewController, animated: Bool) {
+        if viewController === viewControllers.first {
+            onReturnToRoot?()
+            onReturnToRoot = nil
+        }
+    }
+}
+
+final class StreamLauncher {
+    weak var navigation: RootNavigationController?
+    let store: HostStore
+    let prefs: StreamPrefs
+
+    init(store: HostStore, prefs: StreamPrefs) {
+        self.store = store
+        self.prefs = prefs
+    }
+
+    func launch(_ app: TemporaryApp, bitrateKbps: Int? = nil) {
+        guard let navigation, navigation.viewControllers.count == 1,
+              let host = app.host, let appID = app.id else { return }
+        let kbps = bitrateKbps ?? prefs.effectiveBitrate(hostID: host.uuid, appID: appID)
+        let controller = MSStreamConfigFactory.streamController(for: app, bitrateKbps: kbps)
+
+        store.markPlayed(app)
+        store.streamWillStart()
+        Gamepad.shared.suspend()
+
+        navigation.onReturnToRoot = { [weak self, weak navigation] in
+            navigation?.landscapeOnly = false
+            Gamepad.shared.resume()
+            self?.store.streamDidEnd()
+        }
+        navigation.landscapeOnly = true
+
+        // The stream view takes its size when it loads, so rotate first.
+        let scene = navigation.view.window?.windowScene
+        if scene?.interfaceOrientation.isLandscape ?? true {
+            navigation.pushViewController(controller, animated: true)
+        } else {
+            scene?.requestGeometryUpdate(.iOS(interfaceOrientations: .landscape))
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak navigation] in
+                navigation?.pushViewController(controller, animated: false)
+            }
+        }
+    }
+}

@@ -7,6 +7,9 @@
 //
 
 #import "AppDelegate.h"
+#if !TARGET_OS_TV
+#import "Moonlight-Swift.h"
+#endif
 
 @implementation AppDelegate
 
@@ -28,6 +31,11 @@ static NSString* DB_NAME = @"Limelight_iOS.sqlite";
     if (shortcut != nil) {
         _pcUuidToLoad = (NSString*)[shortcut.userInfo objectForKey:@"UUID"];
     }
+
+    // Moonshine: the SwiftUI interface replaces the storyboards.
+    self.window = [[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
+    self.window.rootViewController = [MoonshineRoot makeRootViewController];
+    [self.window makeKeyAndVisible];
 #endif
     return YES;
 }
