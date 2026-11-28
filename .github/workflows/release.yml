@@ -1,0 +1,111 @@
+name: Release IPA
+
+# Push a tag like v1.0.0 to build the IPA, publish a GitHub release and update
+# the AltStore / SideStore source. A manual run only builds the IPA artifact.
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+env:
+  SOURCE_ASSET: altstore-source.json
+  IPA_NAME: Moonshine.ipa
+
+jobs:
+  ipa:
+    name: Build IPA
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Resolve version
+        id: version
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            version="${GITHUB_REF_NAME#v}"
+          else
+            version=$(grep -m1 'MARKETING_VERSION' Moonlight.xcodeproj/project.pbxproj | sed -E 's/.*= ([^;]+);/\1/')
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "build=$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
+
+      - name: Download iOS platform
+        run: xcodebuild -downloadPlatform iOS
+
+      # Unsigned on purpose: AltStore and SideStore re-sign the app with the
+      # user's own Apple ID on install.
+      - name: Archive (unsigned)
+        run: |
+          xcodebuild -project Moonlight.xcodeproj -scheme Moonlight \
+            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/Moonshine.xcarchive" archive \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            MARKETING_VERSION="${{ steps.version.outputs.version }}" \
+            CURRENT_PROJECT_VERSION="${{ steps.version.outputs.build }}"
+
+      - name: Package IPA
+        run: |
+          app=$(find "$RUNNER_TEMP/Moonshine.xcarchive/Products/Applications" -maxdepth 1 -name '*.app' | head -1)
+          staging="$RUNNER_TEMP/ipa"
+          mkdir -p "$staging/Payload"
+          cp -R "$app" "$staging/Payload/"
+          (cd "$staging" && zip -qry "$GITHUB_WORKSPACE/$IPA_NAME" Payload)
+          cp "$app/Info.plist" "$RUNNER_TEMP/Info.plist"
+          ls -lh "$IPA_NAME"
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Moonshine-${{ steps.version.outputs.version }}-${{ steps.version.outputs.build }}
+          path: ${{ env.IPA_NAME }}
+
+      - name: Release notes
+        if: github.ref_type == 'tag'
+        run: |
+          prev=$(git describe --tags --abbrev=0 --match 'v*' "${GITHUB_REF_NAME}^" 2>/dev/null || true)
+          range="${prev:+$prev..}$GITHUB_REF_NAME"
+          git log --no-merges --pretty='- %s' "$range" | head -30 > "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/notes.md"
+
+      - name: Fetch previous AltStore source
+        if: github.ref_type == 'tag'
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/previous.json" \
+            "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/$SOURCE_ASSET" \
+            || echo "No previous source, starting fresh."
+
+      - name: Generate AltStore source
+        if: github.ref_type == 'tag'
+        run: |
+          python3 .github/scripts/altstore_source.py \
+            --info-plist "$RUNNER_TEMP/Info.plist" \
+            --ipa "$IPA_NAME" \
+            --download-url "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/$IPA_NAME" \
+            --repo "$GITHUB_REPOSITORY" \
+            --notes "$RUNNER_TEMP/notes.md" \
+            --previous "$RUNNER_TEMP/previous.json" \
+            --output "$SOURCE_ASSET"
+          cat "$SOURCE_ASSET"
+
+      - name: Publish release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" "$IPA_NAME" "$SOURCE_ASSET" \
+            --title "Moonshine $GITHUB_REF_NAME" \
+            --notes-file "$RUNNER_TEMP/notes.md" \
+            --latest
