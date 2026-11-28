@@ -38,7 +38,15 @@ struct RootView: View {
                     .zIndex(50)
             }
         }
+        .overlay {
+            if let request = store.switchRequest {
+                SwitchPrompt(request: request)
+                    .transition(.opacity)
+                    .zIndex(60)
+            }
+        }
         .animation(.easeInOut(duration: 0.25), value: store.launching?.id)
+        .animation(.easeInOut(duration: 0.2), value: store.switchRequest?.app.id)
         .preferredColorScheme(.dark)
         .onChange(of: store.pairing) { _, state in
             if state != .idle, router.top != .pairing { router.push(.pairing) }
@@ -92,7 +100,10 @@ struct LaunchOverlay: View {
                             .multilineTextAlignment(.center)
                     }
                     VStack(alignment: .leading, spacing: 11) {
-                        step("Connexion à \(pcName)\(app.host?.activeAddress.map { " (\($0))" } ?? "")", active: true, spin: elapsed)
+                        if let closing = store.closingName {
+                            step("Fermeture de \(closing)", active: true, spin: elapsed)
+                        }
+                        step("Connexion à \(pcName)\(app.host?.activeAddress.map { " (\($0))" } ?? "")", active: store.closingName == nil, spin: elapsed)
                         step("Démarrage de \(app.name ?? "")", active: false, spin: elapsed)
                         step("En attente de la fenêtre du jeu", active: false, spin: elapsed)
                     }
@@ -118,7 +129,9 @@ struct LaunchOverlay: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Lancement de \(app.name ?? "")")
         .onReceive(Gamepad.shared.events) { button in
-            if button == .b { launcher?.cancelLaunch() }
+            // Next turn: screens skip pad events while this is up, and
+            // closing it now would let them handle this B as well.
+            if button == .b { DispatchQueue.main.async { launcher?.cancelLaunch() } }
         }
     }
 
@@ -137,6 +150,79 @@ struct LaunchOverlay: View {
             Text(title).font(.system(size: 14)).lineLimit(1)
                 .foregroundStyle(active ? Theme.text : Theme.text.opacity(0.5))
         }
+    }
+}
+
+/// Asks to close the app running on the PC before launching another one.
+struct SwitchPrompt: View {
+    let request: SwitchRequest
+    @Environment(\.launcher) private var launcher
+    @ObservedObject private var pad = Gamepad.shared
+
+    var body: some View {
+        let pcName = request.app.host?.name ?? "le PC"
+        let runningName = request.running?.name ?? "Une autre application"
+        ZStack {
+            Color.black.opacity(0.55).ignoresSafeArea()
+                .onTapGesture { launcher?.cancelSwitch() }
+            VStack(spacing: 18) {
+                HStack(spacing: -28) {
+                    if let running = request.running { cover(running).rotationEffect(.degrees(-6)) }
+                    cover(request.app).rotationEffect(.degrees(request.running == nil ? 0 : 6))
+                }
+                VStack(spacing: 6) {
+                    Text("\(runningName) est en cours")
+                        .font(.system(size: 21, weight: .bold)).tracking(-0.3)
+                    Text("Ferme-le sur \(pcName) pour lancer \(request.app.name ?? "ce jeu"). Une partie non sauvegardée sera perdue.")
+                        .font(.system(size: 14)).foregroundStyle(Theme.textDim)
+                }
+                .multilineTextAlignment(.center)
+                VStack(spacing: 10) {
+                    Button { launcher?.confirmSwitch() } label: {
+                        HStack(spacing: 8) {
+                            if pad.isConnected { PadGlyph(label: "A") }
+                            Text("Fermer et lancer")
+                        }
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(Theme.onAccent)
+                        .frame(maxWidth: .infinity, minHeight: 50)
+                        .background(Capsule().fill(Theme.accent))
+                    }
+                    Button { launcher?.cancelSwitch() } label: {
+                        HStack(spacing: 8) {
+                            if pad.isConnected { PadGlyph(label: "B") }
+                            Text("Annuler")
+                        }
+                        .font(.system(size: 15, weight: .semibold))
+                        .frame(maxWidth: .infinity, minHeight: 48)
+                        .glass(Capsule(), tint: 0.14, border: 0.26)
+                    }
+                }
+                .buttonStyle(.plain)
+            }
+            .foregroundStyle(Theme.text)
+            .padding(.top, 26).padding(.horizontal, 22).padding(.bottom, 22)
+            .glass(RoundedRectangle(cornerRadius: 34, style: .continuous), tint: 0.10, border: 0.26)
+            .shadow(color: .black.opacity(0.55), radius: 45, y: 40)
+            .frame(maxWidth: 420)
+            .padding(.horizontal, 20)
+        }
+        .accessibilityElement(children: .contain)
+        .onReceive(Gamepad.shared.events) { button in
+            switch button {
+            case .a: launcher?.confirmSwitch()
+            case .b: DispatchQueue.main.async { launcher?.cancelSwitch() }
+            default: break
+            }
+        }
+    }
+
+    private func cover(_ app: TemporaryApp) -> some View {
+        CoverArt(app: app)
+            .frame(width: 96, height: 144)
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.white.opacity(0.16)))
+            .shadow(color: .black.opacity(0.5), radius: 16, y: 12)
     }
 }
 

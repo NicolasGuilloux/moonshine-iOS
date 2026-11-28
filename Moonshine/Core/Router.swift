@@ -55,8 +55,8 @@ struct PadHandler: ViewModifier {
 
     func body(content: Content) -> some View {
         content.onReceive(Gamepad.shared.events) { button in
-            // The launch screen takes the controller while it is up.
-            if router.top == route, store.launching == nil { handle(button) }
+            // The launch screen and the switch prompt take the controller.
+            if router.top == route, store.launching == nil, store.switchRequest == nil { handle(button) }
         }
     }
 }

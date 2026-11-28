@@ -37,8 +37,8 @@ to change it during a stream).
 
 Debug builds accept `-MoonshineDemo` (fake PCs and games),
 `-MoonshineRoute game|hosts|addHost|settings|artwork|bitrate`,
-`-MoonshineTab options`, `-MoonshineSearch`, `-MoonshineLaunch` and
-`-MoonshineLandscape`. Without `-MoonshineDemo` they open the screen with
+`-MoonshineTab options`, `-MoonshineSearch`, `-MoonshineLaunch`, `-MoonshineSwitch`,
+`-MoonshineLandscape` and `-MoonshinePortrait`. Without `-MoonshineDemo` they open the screen with
 the real PCs, to review it with real games.
 
 ## Greyed features

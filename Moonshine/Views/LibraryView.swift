@@ -48,6 +48,8 @@ struct LibraryView: View {
     @SwiftUI.State private var tab: HomeTab = .library
     @SwiftUI.State private var focus: HomeFocus = .featured
     @SwiftUI.State private var searchOpen = false
+    /// The game shown in the hero: the last cover picked, else the featured one.
+    @SwiftUI.State private var heroID: String?
     @SwiftUI.State private var query = ""
     @FocusState private var searchFieldFocused: Bool
     @Environment(\.verticalSizeClass) private var verticalSizeClass
@@ -61,11 +63,12 @@ struct LibraryView: View {
 
     private var featured: TemporaryApp? { shelf.first { store.isRunning($0) } ?? shelf.first }
 
+    private var heroGame: TemporaryApp? { shelf.first { $0.id == heroID } ?? featured }
+
     private var pcName: String { store.selectedHost?.name ?? "le PC" }
 
     private var ambientGame: TemporaryApp? {
-        if case .game(let i) = focus, shelf.indices.contains(i) { return shelf[i] }
-        return tab == .library ? featured : nil
+        tab == .library ? heroGame : nil
     }
 
     var body: some View {
@@ -96,12 +99,23 @@ struct LibraryView: View {
         .onAppear {
             focus = defaultFocus(for: tab)
             #if DEBUG
-            // Review aids: -MoonshineTab options, -MoonshineSearch, -MoonshineLaunch.
+            // Review aids: -MoonshineTab options, -MoonshineSearch, -MoonshineLaunch, -MoonshineSwitch.
             let args = ProcessInfo.processInfo.arguments
             if let i = args.firstIndex(of: "-MoonshineTab"), i + 1 < args.count, args[i + 1] == "options" { select(.options) }
             if args.contains("-MoonshineSearch") { openSearch() }
             if args.contains("-MoonshineLaunch") {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 3) { store.launching = featured }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3) { store.launching = heroGame }
+            }
+            if let i = args.firstIndex(of: "-MoonshinePick"), i + 1 < args.count, let n = Int(args[i + 1]) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                    if shelf.indices.contains(n) { pick(shelf[n], at: n) }
+                }
+            }
+            if args.contains("-MoonshineSwitch") {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                    guard let app = shelf.first else { return }
+                    store.switchRequest = SwitchRequest(app: app, running: shelf.dropFirst().first, bitrateKbps: nil)
+                }
             }
             #endif
         }
@@ -110,7 +124,11 @@ struct LibraryView: View {
             if focus == .empty, count > 0 { focus = .featured }
             if focus == .featured, count == 0 { focus = .empty }
         }
-        .onChange(of: store.selectedHostID) { _, _ in focus = defaultFocus(for: tab) }
+        .onChange(of: store.selectedHostID) { _, _ in heroID = nil; focus = defaultFocus(for: tab) }
+        // With a controller, the hero follows the focused cover.
+        .onChange(of: focus) { _, new in
+            if case .game(let i) = new, shelf.indices.contains(i) { heroID = shelf[i].id }
+        }
     }
 
     // MARK: Top bar
@@ -199,67 +217,93 @@ struct LibraryView: View {
     // MARK: Library tab
 
     private var libraryTab: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    LargeTitle("Bibliothèque").padding(.horizontal, 20)
-                    if shelf.isEmpty {
-                        emptyState
-                            .frame(maxWidth: .infinity)
-                            .padding(.top, 90)
-                    } else {
-                        if let game = featured {
-                            FeaturedCard(app: game, running: store.isRunning(game),
-                                         lastLabel: store.lastPlayedLabel(game), pcName: pcName,
-                                         focused: focus == .featured, height: compactHeight ? 150 : 210,
-                                         open: { open(game) }, play: { launcher?.launch(game) })
-                                .padding(.horizontal, 20)
-                                .padding(.top, 16)
-                                .id("featured")
-                        }
-                        SectionHeader(title: "Installés", detail: "\(shelf.count) jeux",
-                                      focused: focus == .installedHeader) {
-                            router.push(.games(filter: .installed))
-                        }
-                        .padding(.top, 26)
-                        .id("installedHeader")
-                        ScrollView(.horizontal) {
-                            LazyHStack(alignment: .top, spacing: 12) {
-                                ForEach(Array(shelf.enumerated()), id: \.element.id) { index, app in
-                                    ShelfCover(app: app, running: store.isRunning(app),
-                                               label: store.lastPlayedLabel(app), focused: focus == .game(index))
-                                        .id(index)
-                                        .onTapGesture { focus = .game(index); open(app) }
-                                }
+        GeometryReader { geo in
+            let heroHeight = compactHeight ? geo.size.height + geo.safeAreaInsets.top
+                                           : min(max(geo.size.height * 0.62, 420), 640)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        if shelf.isEmpty {
+                            emptyState
+                                .frame(maxWidth: .infinity)
+                                .padding(.top, geo.safeAreaInsets.top + 160)
+                        } else {
+                            if let game = heroGame {
+                                LibraryHero(app: game, running: store.isRunning(game),
+                                            lastLabel: store.lastPlayedLabel(game), pcName: pcName,
+                                            playFocused: focus == .featured, height: heroHeight,
+                                            // Portrait: a squarer crop of the wide (about 3:1) art,
+                                            // so it is not zoomed into a blur; the details sit below.
+                                            artHeight: compactHeight ? heroHeight
+                                                                     : min(heroHeight, geo.size.width * 0.95 + geo.safeAreaInsets.top),
+                                            // Full screen in landscape: keep Play above the tab bar.
+                                            insets: EdgeInsets(top: 0, leading: geo.safeAreaInsets.leading,
+                                                               bottom: compactHeight ? 84 : 12,
+                                                               trailing: geo.safeAreaInsets.trailing),
+                                            open: { open(game) }, play: { launcher?.launch(game) })
+                                    .id("hero")
                             }
-                            .padding(.horizontal, 20)
-                            .padding(.vertical, 12)
-                        }
-                        .scrollIndicators(.hidden)
+                            Group {
+                            SectionHeader(title: "Installés", detail: "\(shelf.count) jeux",
+                                          focused: focus == .installedHeader) {
+                                router.push(.games(filter: .installed))
+                            }
+                            .padding(.top, 10)
+                            .id("installedHeader")
+                            ScrollView(.horizontal) {
+                                LazyHStack(alignment: .top, spacing: 12) {
+                                    ForEach(Array(shelf.enumerated()), id: \.element.id) { index, app in
+                                        ShelfCover(app: app, running: store.isRunning(app),
+                                                   label: store.lastPlayedLabel(app),
+                                                   focused: focus == .game(index),
+                                                   selected: app.id == heroGame?.id)
+                                            .id(index)
+                                            .onTapGesture { pick(app, at: index) }
+                                    }
+                                }
+                                .padding(.horizontal, 20)
+                                .padding(.vertical, 12)
+                            }
+                            .scrollIndicators(.hidden)
 
-                        SectionHeader(title: "À installer", detail: "Bientôt")
-                            .padding(.top, 22)
-                            .comingSoon()
-                        InstallPlaceholder(pcName: pcName)
-                            .padding(.horizontal, 20)
-                            .padding(.vertical, 12)
-                            .comingSoon()
+                            SectionHeader(title: "À installer", detail: "Bientôt")
+                                .padding(.top, 22)
+                                .comingSoon()
+                            InstallPlaceholder(pcName: pcName)
+                                .padding(.horizontal, 20)
+                                .padding(.vertical, 12)
+                                .comingSoon()
+                            }
+                            .padding(.leading, geo.safeAreaInsets.leading)
+                            .padding(.trailing, geo.safeAreaInsets.trailing)
+                        }
+                    }
+                    .padding(.bottom, 130)
+                }
+                .scrollIndicators(.hidden)
+                .ignoresSafeArea(edges: [.top, .horizontal])
+                .onChange(of: focus) { _, new in
+                    withAnimation(.easeOut(duration: 0.25)) {
+                        switch new {
+                        case .game(let i): proxy.scrollTo(i, anchor: .center)
+                        case .featured: proxy.scrollTo("hero", anchor: .top)
+                        case .installedHeader: proxy.scrollTo("installedHeader", anchor: .center)
+                        default: break
+                        }
                     }
                 }
-                .padding(.top, 70)
-                .padding(.bottom, 130)
             }
-            .scrollIndicators(.hidden)
-            .onChange(of: focus) { _, new in
-                withAnimation(.easeOut(duration: 0.25)) {
-                    switch new {
-                    case .game(let i): proxy.scrollTo(i, anchor: .center)
-                    case .featured: proxy.scrollTo("featured", anchor: .bottom)
-                    case .installedHeader: proxy.scrollTo("installedHeader", anchor: .center)
-                    default: break
-                    }
-                }
-            }
+        }
+    }
+
+    /// A tap on a cover shows it in the hero; a tap on the cover already
+    /// shown opens its page, like a double click on the Mac.
+    private func pick(_ app: TemporaryApp, at index: Int) {
+        focus = .game(index)
+        if heroGame?.id == app.id {
+            open(app)
+        } else {
+            withAnimation(.easeOut(duration: 0.25)) { heroID = app.id }
         }
     }
 
@@ -623,7 +667,7 @@ struct LibraryView: View {
             switch button {
             case .up: focus = .host
             case .down: if !shelf.isEmpty { focus = .installedHeader }
-            case .a, .x: if let game = featured { launcher?.launch(game) }
+            case .a, .x: if let game = heroGame { launcher?.launch(game) }
             default: break
             }
         case .installedHeader:
@@ -725,86 +769,166 @@ struct SectionHeader: View {
     }
 }
 
-/// The wide "Reprendre" card at the top of the library.
-struct FeaturedCard: View {
+/// The selected game over its full-bleed artwork, like the Mac launcher:
+/// SteamGridDB hero (else the cover, blurred), logo, last session, Play.
+struct LibraryHero: View {
     let app: TemporaryApp
     let running: Bool
     let lastLabel: String
     let pcName: String
-    let focused: Bool
-    var height: CGFloat = 210
+    let playFocused: Bool
+    let height: CGFloat
+    /// Height of the art, from the top; the rest is the screen's backdrop.
+    var artHeight: CGFloat? = nil
+    /// Room kept clear around the details: side safe areas, tab bar.
+    var insets = EdgeInsets(top: 0, leading: 0, bottom: 12, trailing: 0)
     let open: () -> Void
-    private var neverPlayed: Bool { store.lastPlayed(app) <= 0 }
     let play: () -> Void
 
     @EnvironmentObject private var store: HostStore
     @EnvironmentObject private var artwork: ArtworkStore
 
+    private var neverPlayed: Bool { store.lastPlayed(app) <= 0 }
+
     var body: some View {
         let _ = (store.artVersion, artwork.version)
-        let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
+        let hero = artwork.image(.hero, for: app.name ?? "")
         ZStack(alignment: .bottomLeading) {
-            Group {
-                if let image = store.backdrop(for: app, artwork: artwork) {
-                    Color.clear.overlay { Image(uiImage: image).resizable().scaledToFill() }.clipped()
-                } else {
-                    GeneratedCover(title: "")
-                }
-            }
-            .contentShape(Rectangle())
-            .onTapGesture(perform: open)
-            LinearGradient(stops: [.init(color: .black.opacity(0), location: 0.3),
-                                   .init(color: Color(red: 0.02, green: 0.02, blue: 0.04).opacity(0.8), location: 1)],
-                           startPoint: .top, endPoint: .bottom)
-                .allowsHitTesting(false)
-            HStack(alignment: .bottom, spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    if running || !neverPlayed {
-                        Text(running ? "En cours sur \(pcName)" : "Reprendre · \(lastLabel)")
-                            .font(.system(size: 12))
-                            .foregroundStyle(running ? Theme.tealLight : Color.white.opacity(0.78))
-                    }
-                    if let logo = artwork.image(.logo, for: app.name ?? "") {
-                        Image(uiImage: logo)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(maxWidth: 190, maxHeight: 52, alignment: .leading)
-                            .shadow(color: .black.opacity(0.5), radius: 10)
-                            .accessibilityLabel(app.name ?? "")
-                    } else {
-                        Text((app.name ?? "").uppercased())
-                            .font(.system(size: 28, weight: .heavy))
-                            .lineLimit(2)
-                            .minimumScaleFactor(0.6)
-                            .shadow(color: .black.opacity(0.5), radius: 10)
-                    }
-                }
-                .allowsHitTesting(false)
+            VStack(spacing: 0) {
+                art(hero: hero)
+                    .frame(height: artHeight ?? height)
+                    .id(app.id)
+                    .transition(.opacity)
+                    // The art fades out into the screen's blurred backdrop.
+                    .mask(LinearGradient(stops: [.init(color: .black, location: 0.55),
+                                                 .init(color: .clear, location: 1)],
+                                         startPoint: .top, endPoint: .bottom))
+                    .contentShape(Rectangle())
+                    .onTapGesture(perform: open)
                 Spacer(minLength: 0)
-                Button(action: play) {
-                    HStack(spacing: 7) {
-                        Image(systemName: "play.fill").font(.system(size: 13, weight: .bold))
-                        Text(running ? "Reprendre" : "Jouer")
-                    }
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(Theme.onAccent)
-                    .padding(.horizontal, 18)
-                    .frame(height: 44)
-                    .background(Capsule().fill(Color.white.opacity(0.94)))
-                    .shadow(color: .black.opacity(0.35), radius: 11, y: 8)
-                }
-                .buttonStyle(.plain)
             }
-            .foregroundStyle(Theme.text)
-            .padding(.horizontal, 18)
-            .padding(.bottom, 16)
+            // Dark under the status bar and the top bar.
+            LinearGradient(colors: [Theme.background.opacity(0.75), Theme.background.opacity(0)],
+                           startPoint: .top, endPoint: .bottom)
+                .frame(height: 150)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .allowsHitTesting(false)
+            // Dark under the details, on the left; faded at every edge so it
+            // leaves no line where the hero ends.
+            LinearGradient(stops: [.init(color: Theme.background.opacity(0.6), location: 0),
+                                   .init(color: Theme.background.opacity(0), location: 0.65)],
+                           startPoint: .leading, endPoint: .trailing)
+                .mask(LinearGradient(stops: [.init(color: .clear, location: 0.3),
+                                             .init(color: .black, location: 0.7),
+                                             .init(color: .clear, location: 1)],
+                                     startPoint: .top, endPoint: .bottom))
+                .allowsHitTesting(false)
+
+            details
+                .id("details-\(app.id ?? "")")
+                .transition(.opacity)
+                .padding(.horizontal, 20)
+                .frame(maxWidth: 640, alignment: .leading)
+                .padding(.leading, insets.leading)
+                .padding(.bottom, insets.bottom)
+
+            if hero != nil {
+                Text("Artwork · SteamGridDB")
+                    .font(.system(size: 10))
+                    .foregroundStyle(Color.white.opacity(0.5))
+                    .padding(.trailing, 14 + insets.trailing)
+                    .padding(.bottom, 14 + max(insets.bottom - 12, 0))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                    .allowsHitTesting(false)
+            }
         }
         .frame(height: height)
-        .clipShape(shape)
-        .overlay(shape.strokeBorder(Color.white.opacity(0.14)))
-        .shadow(color: .black.opacity(0.45), radius: 25, y: 20)
-        .focusRing(focused, corner: 28, scale: 1.03)
+        .frame(maxWidth: .infinity)
+        .clipped()
+        .animation(.easeOut(duration: 0.25), value: app.id)
         .accessibilityElement(children: .contain)
+    }
+
+    @ViewBuilder
+    private func art(hero: UIImage?) -> some View {
+        if let hero {
+            Color.clear.overlay { Image(uiImage: hero).resizable().scaledToFill() }.clipped()
+        } else if let cover = store.backdrop(for: app, artwork: artwork) {
+            Color.clear
+                .overlay {
+                    Image(uiImage: cover).resizable().scaledToFill()
+                        .blur(radius: 40, opaque: true)
+                        .saturation(1.3)
+                        .overlay(Color.black.opacity(0.25))
+                }
+                .clipped()
+        } else {
+            GeneratedCover(title: "")
+        }
+    }
+
+    private var details: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            logo
+            if running || !neverPlayed {
+                HStack(spacing: 7) {
+                    if running {
+                        Circle().fill(Theme.online).frame(width: 8, height: 8).shadow(color: Theme.online, radius: 5)
+                    }
+                    Text(running ? "En cours sur \(pcName)" : "Dernière session · \(lastLabel)")
+                }
+                .font(.system(size: 13))
+                .foregroundStyle(running ? Theme.tealLight : Color.white.opacity(0.82))
+                .padding(.top, 12)
+            }
+            HStack(spacing: 10) {
+                Button(action: play) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "play.fill").font(.system(size: 14, weight: .bold))
+                        Text(running ? "Reprendre" : "Jouer")
+                    }
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(Theme.onAccent)
+                    .padding(.horizontal, 26)
+                    .frame(height: 48)
+                    .background(Capsule().fill(Theme.accent))
+                    .shadow(color: .black.opacity(0.35), radius: 12, y: 8)
+                }
+                .buttonStyle(.plain)
+                .focusRing(playFocused, corner: 24, scale: 1.05)
+                Button(action: open) {
+                    Image(systemName: "info")
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundStyle(Theme.text)
+                        .frame(width: 48, height: 48)
+                        .glass(Circle(), tint: 0.14, border: 0.26)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Détails du jeu")
+            }
+            .padding(.top, 16)
+        }
+        .foregroundStyle(Theme.text)
+    }
+
+    @ViewBuilder
+    private var logo: some View {
+        if let logo = artwork.image(.logo, for: app.name ?? "") {
+            Image(uiImage: logo)
+                .resizable()
+                .scaledToFit()
+                .frame(maxWidth: 260, maxHeight: 96, alignment: .leading)
+                .shadow(color: .black.opacity(0.55), radius: 12)
+                .accessibilityLabel(app.name ?? "")
+                .accessibilityAddTraits(.isHeader)
+        } else {
+            Text((app.name ?? "").uppercased())
+                .font(.system(size: 36, weight: .heavy))
+                .lineLimit(2)
+                .minimumScaleFactor(0.5)
+                .shadow(color: .black.opacity(0.55), radius: 12)
+                .accessibilityAddTraits(.isHeader)
+        }
     }
 }
 
@@ -814,6 +938,7 @@ struct ShelfCover: View {
     let running: Bool
     let label: String
     let focused: Bool
+    var selected = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
@@ -831,6 +956,11 @@ struct ShelfCover: View {
                             .padding(8)
                     }
                 }
+                .overlay(
+                    RoundedRectangle(cornerRadius: 19, style: .continuous)
+                        .strokeBorder(Color.white.opacity(selected && !focused ? 0.9 : 0), lineWidth: 2)
+                        .padding(-4)
+                )
                 .focusRing(focused, corner: 16, scale: 1.06)
             Text(label)
                 .font(.system(size: 12))

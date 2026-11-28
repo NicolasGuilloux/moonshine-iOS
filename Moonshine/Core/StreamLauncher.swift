@@ -47,12 +47,53 @@ final class StreamLauncher {
     }
 
     private var pending: DispatchWorkItem?
+    /// Bumped on cancel, so a quit that returns late does not launch.
+    private var generation = 0
 
     /// Shows the launch screen, then opens the stream. The launch screen
     /// stays a moment so it can be cancelled before anything starts.
+    ///
+    /// Sunshine resumes the running app instead of launching another one,
+    /// with that app's resolution. So another running app is closed first:
+    /// Desktop and Big Picture right away, anything else once confirmed.
     func launch(_ app: TemporaryApp, bitrateKbps: Int? = nil) {
         guard let navigation, navigation.viewControllers.count == 1,
-              app.host != nil, app.id != nil, pending == nil else { return }
+              let host = app.host, app.id != nil, pending == nil,
+              store.launching == nil, store.switchRequest == nil else { return }
+        let current = host.currentGame ?? "0"
+        guard current != "0", current != app.id else {
+            begin(app, bitrateKbps: bitrateKbps)
+            return
+        }
+        let running = store.runningGame(on: host)
+        if let running, HostStore.isModeApp(named: running.name) {
+            closeThenLaunch(app, closing: running.name ?? "", bitrateKbps: bitrateKbps)
+        } else {
+            store.switchRequest = SwitchRequest(app: app, running: running, bitrateKbps: bitrateKbps)
+        }
+    }
+
+    /// "Fermer et lancer" in the prompt.
+    func confirmSwitch() {
+        guard let request = store.switchRequest else { return }
+        store.switchRequest = nil
+        closeThenLaunch(request.app, closing: request.running?.name ?? "l'application en cours",
+                        bitrateKbps: request.bitrateKbps)
+    }
+
+    func cancelSwitch() {
+        store.switchRequest = nil
+    }
+
+    func cancelLaunch() {
+        generation += 1
+        pending?.cancel()
+        pending = nil
+        store.closingName = nil
+        store.launching = nil
+    }
+
+    private func begin(_ app: TemporaryApp, bitrateKbps: Int?) {
         store.launching = app
         let work = DispatchWorkItem { [weak self] in
             self?.pending = nil
@@ -62,10 +103,19 @@ final class StreamLauncher {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.9, execute: work)
     }
 
-    func cancelLaunch() {
-        pending?.cancel()
-        pending = nil
-        store.launching = nil
+    /// Quits the PC's running app (the quit only needs the host), then
+    /// launches `app`. The launch screen shows the closing step meanwhile.
+    private func closeThenLaunch(_ app: TemporaryApp, closing name: String, bitrateKbps: Int?) {
+        let token = generation
+        store.launching = app
+        store.closingName = name
+        store.quit(app) { [weak self] ok in
+            guard let self, self.generation == token, self.store.launching === app else { return }
+            self.store.closingName = nil
+            guard ok else { self.store.launching = nil; return }
+            self.store.launching = nil
+            self.begin(app, bitrateKbps: bitrateKbps)
+        }
     }
 
     private func startStream(_ app: TemporaryApp, bitrateKbps: Int?) {

@@ -37,6 +37,20 @@ import SwiftUI
                 navigation.view.window?.windowScene?.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight))
             }
         }
+        if arguments.contains("-MoonshineRotate") {
+            // Landscape, then back to portrait: checks the layout after a rotation.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                navigation.view.window?.windowScene?.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight))
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
+                navigation.view.window?.windowScene?.requestGeometryUpdate(.iOS(interfaceOrientations: .portrait))
+            }
+        }
+        if arguments.contains("-MoonshinePortrait") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                navigation.view.window?.windowScene?.requestGeometryUpdate(.iOS(interfaceOrientations: .portrait))
+            }
+        }
         if arguments.contains("-MoonshineDemo") {
             DemoData.install(in: store)
             DemoData.openRoute(from: arguments, in: router)

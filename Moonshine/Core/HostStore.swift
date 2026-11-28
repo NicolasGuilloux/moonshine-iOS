@@ -34,6 +34,10 @@ final class HostStore: NSObject, ObservableObject {
     /// The game being launched, shown over the interface until the stream
     /// view takes over.
     @Published var launching: TemporaryApp?
+    /// Set while the launch closes the app already running on the PC.
+    @Published var closingName: String?
+    /// A launch waiting for the user to close the app running on the PC.
+    @Published var switchRequest: SwitchRequest?
 
     private var discovery: DiscoveryManager?
     private var assets: AppAssetManager?
@@ -316,6 +320,12 @@ final class HostStore: NSObject, ObservableObject {
         host.appList.compactMap { $0 as? TemporaryApp }.first { $0.id == host.currentGame }
     }
 
+    /// Desktop and Steam Big Picture: modes, closed without asking.
+    static func isModeApp(named name: String?) -> Bool {
+        let n = (name ?? "").lowercased()
+        return n.contains("big picture") || n == "desktop" || n == "bureau"
+    }
+
     func isRunning(_ app: TemporaryApp) -> Bool {
         guard let host = app.host, let id = app.id else { return false }
         return host.currentGame == id
@@ -473,4 +483,12 @@ final class BoxArtCache {
         lock.lock(); missing.remove(path); lock.unlock()
         cache.removeObject(forKey: path as NSString)
     }
+}
+
+/// "Fermer <running> pour lancer <app> ?"
+struct SwitchRequest {
+    let app: TemporaryApp
+    /// The running app, or nil when the PC runs an app it does not list.
+    let running: TemporaryApp?
+    let bitrateKbps: Int?
 }
