@@ -1,0 +1,92 @@
+import XCTest
+@testable import SunlightKit
+
+final class SunlightEventsTests: XCTestCase {
+    func testParserHandlesSplitChunksCommentsAndCRLF() {
+        var parser = SSEParser()
+        let stream = "retry: 3000\n\n: ping\n\nid: 7\r\nevent: library.changed\r\ndata: {\"id\":7,\"type\":\"library.changed\"}\r\n\r\n"
+        let bytes = Array(stream.utf8)
+        var messages: [SSEMessage] = []
+        // Feed one byte at a time: lines must survive any cut.
+        for byte in bytes { messages += parser.feed(Data([byte])) }
+        XCTAssertEqual(messages, [SSEMessage(event: "library.changed", data: #"{"id":7,"type":"library.changed"}"#, id: "7")])
+        XCTAssertEqual(parser.retryMilliseconds, 3000)
+        XCTAssertEqual(parser.lastEventID, "7")
+    }
+
+    func testMultilineDataAndDefaultEvent() {
+        var parser = SSEParser()
+        let messages = parser.feed(Data("data: a\ndata:b\n\ndata\n\n".utf8))
+        XCTAssertEqual(messages.map(\.data), ["a\nb", ""])
+        XCTAssertEqual(messages.first?.event, "message")
+    }
+
+    func testIncompleteMessageIsHeld() {
+        var parser = SSEParser()
+        XCTAssertTrue(parser.feed(Data("event: x\ndata: 1\n".utf8)).isEmpty)
+        XCTAssertEqual(parser.feed(Data("\n".utf8)).count, 1)
+    }
+
+    private func event(_ type: String, _ data: String) -> SunlightEvent {
+        SunlightEvent.decode(SSEMessage(event: type, data: #"{"id": 1, "type": "\#(type)", "time": "2026-11-28T10:00:00.123Z", "data": \#(data)}"#, id: "1"))
+    }
+
+    func testSnapshot() {
+        let e = event("snapshot", """
+        {"downloads": [{"provider": "steam", "id": "1145360", "name": "Hades", "state": "downloading",
+                        "progress": {"bytes_downloaded": 1, "bytes_total": 4, "percent": 25, "speed_bps": 10},
+                        "updated_at": "2026-11-28T10:00:00Z"}],
+         "sessions": []}
+        """)
+        guard case .snapshot(let snapshot) = e else { return XCTFail("\(e)") }
+        XCTAssertEqual(snapshot.downloads?.first?.state, .downloading)
+        XCTAssertEqual(snapshot.downloads?.first?.progress?.fraction ?? 0, 0.25, accuracy: 0.001)
+    }
+
+    func testDownloadEvents() {
+        let download = #"{"provider": "steam", "id": "1", "name": "A", "state": "install_requested", "progress": {"bytes_downloaded": 0, "bytes_total": 0, "percent": 0, "speed_bps": 0}, "updated_at": "2026-11-28T10:00:00Z", "hint": "Confirm on the PC"}"#
+        guard case .installAttention(let d) = event("install.attention", download) else { return XCTFail() }
+        XCTAssertEqual(d.hint, "Confirm on the PC")
+        XCTAssertEqual(d.state, .installRequested)
+        guard case .downloadProgress = event("download.progress", download) else { return XCTFail() }
+        guard case .installRequested = event("install.requested", download) else { return XCTFail() }
+
+        guard case .downloadState(let change) = event("download.state", #"{"provider": "steam", "id": "1", "name": "A", "from": "queued", "to": "downloading"}"#) else { return XCTFail() }
+        XCTAssertEqual(change.from, .queued)
+        XCTAssertEqual(change.to, .downloading)
+    }
+
+    func testGameRefEvents() {
+        let ref = #"{"provider": "steam", "id": "1", "name": "A"}"#
+        XCTAssertEqual(event("install.finished", ref), .installFinished(SunlightGameRef(provider: "steam", id: "1", name: "A")))
+        XCTAssertEqual(event("install.expired", ref), .installExpired(SunlightGameRef(provider: "steam", id: "1", name: "A")))
+        XCTAssertEqual(event("install.cancelled", ref), .installCancelled(SunlightGameRef(provider: "steam", id: "1", name: "A")))
+        XCTAssertEqual(event("uninstall.finished", ref), .uninstallFinished(SunlightGameRef(provider: "steam", id: "1", name: "A")))
+        XCTAssertEqual(event("metadata.updated", #"{"provider": "steam", "id": "1"}"#), .metadataUpdated(SunlightGameRef(provider: "steam", id: "1", name: nil)))
+        guard case .artworkUpdated(let art) = event("artwork.updated", #"{"provider": "steam", "id": "1", "name": "A", "artwork": {"portrait": "p"}}"#) else { return XCTFail() }
+        XCTAssertEqual(art.artwork?.portrait, "p")
+    }
+
+    func testLibraryChangedWithoutData() {
+        let e = SunlightEvent.decode(SSEMessage(event: "library.changed", data: #"{"id": 3, "type": "library.changed", "time": "2026-11-28T10:00:00Z"}"#, id: "3"))
+        XCTAssertEqual(e, .libraryChanged)
+    }
+
+    func testSessionEvents() {
+        let session = #"{"id": "s", "provider": "steam", "game_id": "570", "name": "Dota 2", "state": "running", "started_at": "2026-11-28T10:00:00Z", "stream": {}}"#
+        guard case .session(let type, let s) = event("game.started", session) else { return XCTFail() }
+        XCTAssertEqual(type, "game.started")
+        XCTAssertEqual(s.gameID, "570")
+        guard case .launchRequested(let p) = event("game.launch_requested", #"{"provider": "steam", "game_id": "570", "name": "Dota 2", "requested_at": "2026-11-28T10:00:00Z", "expires_at": "2026-11-28T10:02:00Z"}"#) else { return XCTFail() }
+        XCTAssertEqual(p.gameID, "570")
+    }
+
+    func testUnknownAndBrokenEvents() {
+        XCTAssertEqual(event("pairing.requested", #"{"id": "p", "name": "iPad", "expires_at": "2026-11-28T10:05:00Z"}"#), .other(type: "pairing.requested"))
+        XCTAssertEqual(event("something.new", "{}"), .other(type: "something.new"))
+        XCTAssertEqual(event("install.finished", #""not an object""#), .other(type: "install.finished"))
+        // No `event:` line: the type comes from the JSON.
+        let e = SunlightEvent.decode(SSEMessage(event: "message", data: #"{"type": "library.changed"}"#, id: nil))
+        XCTAssertEqual(e, .libraryChanged)
+    }
+}

@@ -1,0 +1,162 @@
+//
+//  SunlightEvents.swift
+//  Moonshine
+//
+//  Server-Sent Events from GET /v1/events: a byte-level parser (chunks
+//  may cut lines anywhere) and the typed events of README "Events".
+//
+
+import Foundation
+
+/// One dispatched SSE message.
+struct SSEMessage: Equatable {
+    var event: String
+    var data: String
+    var id: String?
+}
+
+/// Incremental SSE parser (https://html.spec.whatwg.org/multipage/server-sent-events.html).
+/// Lines end with LF or CRLF; comments (": ping") are skipped; an empty
+/// line dispatches the message gathered so far.
+struct SSEParser {
+    private var buffer = Data()
+    private var event = ""
+    private var data: [String] = []
+    private var id: String?
+    /// The last `id:` seen, kept across messages, for Last-Event-ID.
+    private(set) var lastEventID: String?
+    /// The `retry:` delay asked by the server, in milliseconds.
+    private(set) var retryMilliseconds: Int?
+
+    mutating func feed(_ chunk: Data) -> [SSEMessage] {
+        buffer.append(chunk)
+        var messages: [SSEMessage] = []
+        while let newline = buffer.firstIndex(of: 0x0A) {
+            var lineData = buffer[buffer.startIndex..<newline]
+            if lineData.last == 0x0D { lineData = lineData.dropLast() }
+            buffer.removeSubrange(buffer.startIndex...newline)
+            let line = String(decoding: lineData, as: UTF8.self)
+            if let message = process(line) { messages.append(message) }
+        }
+        return messages
+    }
+
+    private mutating func process(_ line: String) -> SSEMessage? {
+        if line.isEmpty {
+            defer { event = ""; data = []; id = nil }
+            guard !data.isEmpty else { return nil }
+            return SSEMessage(event: event.isEmpty ? "message" : event, data: data.joined(separator: "\n"), id: id)
+        }
+        if line.hasPrefix(":") { return nil }
+        let field: Substring
+        var value: Substring
+        if let colon = line.firstIndex(of: ":") {
+            field = line[..<colon]
+            value = line[line.index(after: colon)...]
+            if value.hasPrefix(" ") { value = value.dropFirst() }
+        } else {
+            field = Substring(line)
+            value = ""
+        }
+        switch field {
+        case "event": event = String(value)
+        case "data": data.append(String(value))
+        case "id":
+            if !value.contains("\0") { id = String(value); lastEventID = String(value) }
+        case "retry": if let ms = Int(value) { retryMilliseconds = ms }
+        default: break
+        }
+        return nil
+    }
+}
+
+/// A game named by an event.
+struct SunlightGameRef: Codable, Equatable {
+    var provider: String
+    var id: String
+    var name: String?
+
+    var key: SunlightGameKey { SunlightGameKey(provider: provider, id: id) }
+}
+
+struct SunlightStateChange: Codable, Equatable {
+    var provider: String
+    var id: String
+    var name: String?
+    var from: SunlightGameState?
+    var to: SunlightGameState?
+
+    var key: SunlightGameKey { SunlightGameKey(provider: provider, id: id) }
+}
+
+struct SunlightArtworkUpdate: Codable, Equatable {
+    var provider: String
+    var id: String
+    var name: String?
+    var artwork: SunlightArtwork?
+
+    var key: SunlightGameKey { SunlightGameKey(provider: provider, id: id) }
+}
+
+struct SunlightSnapshot: Codable, Equatable {
+    var downloads: [SunlightDownload]?
+    var sessions: [SunlightSession]?
+}
+
+enum SunlightEvent: Equatable {
+    case snapshot(SunlightSnapshot)
+    case installRequested(SunlightDownload)
+    /// No reaction from the store client: it probably shows a dialog on the PC.
+    case installAttention(SunlightDownload)
+    case downloadState(SunlightStateChange)
+    case downloadProgress(SunlightDownload)
+    case installFinished(SunlightGameRef)
+    case installExpired(SunlightGameRef)
+    case installCancelled(SunlightGameRef)
+    case uninstallRequested(SunlightGameRef)
+    case uninstallFinished(SunlightGameRef)
+    case libraryChanged
+    case artworkUpdated(SunlightArtworkUpdate)
+    case metadataUpdated(SunlightGameRef)
+    case launchRequested(SunlightPendingLaunch)
+    case session(type: String, SunlightSession)
+    /// An event this client does not know, or could not read.
+    case other(type: String)
+
+    /// Decodes the `data:` JSON of a message: `{"id", "type", "time", "data"}`.
+    static func decode(_ message: SSEMessage) -> SunlightEvent {
+        let bytes = Data(message.data.utf8)
+        let decoder = SunlightJSON.decoder()
+        var type = message.event
+        if type == "message" || type.isEmpty,
+           let envelope = try? decoder.decode(Envelope.self, from: bytes), let t = envelope.type {
+            type = t
+        }
+        func payload<T: Decodable>(_: T.Type) -> T? {
+            (try? decoder.decode(Payload<T>.self, from: bytes))?.data
+        }
+        switch type {
+        case "snapshot": return payload(SunlightSnapshot.self).map { .snapshot($0) } ?? .other(type: type)
+        case "install.requested": return payload(SunlightDownload.self).map { .installRequested($0) } ?? .other(type: type)
+        case "install.attention": return payload(SunlightDownload.self).map { .installAttention($0) } ?? .other(type: type)
+        case "download.state": return payload(SunlightStateChange.self).map { .downloadState($0) } ?? .other(type: type)
+        case "download.progress": return payload(SunlightDownload.self).map { .downloadProgress($0) } ?? .other(type: type)
+        case "install.finished": return payload(SunlightGameRef.self).map { .installFinished($0) } ?? .other(type: type)
+        case "install.expired": return payload(SunlightGameRef.self).map { .installExpired($0) } ?? .other(type: type)
+        case "install.cancelled", "install.canceled":
+            return payload(SunlightGameRef.self).map { .installCancelled($0) } ?? .other(type: type)
+        case "uninstall.requested": return payload(SunlightGameRef.self).map { .uninstallRequested($0) } ?? .other(type: type)
+        case "uninstall.finished": return payload(SunlightGameRef.self).map { .uninstallFinished($0) } ?? .other(type: type)
+        case "library.changed": return .libraryChanged
+        case "artwork.updated": return payload(SunlightArtworkUpdate.self).map { .artworkUpdated($0) } ?? .other(type: type)
+        case "metadata.updated": return payload(SunlightGameRef.self).map { .metadataUpdated($0) } ?? .other(type: type)
+        case "game.launch_requested": return payload(SunlightPendingLaunch.self).map { .launchRequested($0) } ?? .other(type: type)
+        case "game.starting", "game.started", "game.stopping", "game.stopped":
+            return payload(SunlightSession.self).map { .session(type: type, $0) } ?? .other(type: type)
+        default: return .other(type: type)
+        }
+    }
+
+    private struct Envelope: Decodable { var type: String? }
+    private struct Payload<T: Decodable>: Decodable { var data: T }
+}

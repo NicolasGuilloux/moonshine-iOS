@@ -1,0 +1,471 @@
+//
+//  SunlightClient.swift
+//  Moonshine
+//
+//  HTTPS client of a Sunlight server. Its certificate is self-signed, so
+//  instead of the system trust the client pins the SHA-256 fingerprint of
+//  the leaf certificate (given by mDNS `fp=`, /v1/info and the pairing
+//  answers). Without a fingerprint yet (an address typed by hand), the
+//  first certificate seen is accepted and reported, to be checked against
+//  /v1/info and pinned from then on.
+//
+
+import CryptoKit
+import Foundation
+import Security
+
+struct SunlightEndpoint: Codable, Hashable {
+    static let defaultPort = 47900
+
+    var host: String
+    var port: Int = SunlightEndpoint.defaultPort
+
+    var baseURL: URL {
+        let bare = host.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+        let literal = bare.contains(":") ? "[\(bare)]" : bare
+        return URL(string: "https://\(literal):\(port)") ?? URL(string: "https://invalid.invalid")!
+    }
+
+    /// "192.168.1.20", "pc.local:47900", "[fe80::1]:47900".
+    init?(parsing text: String) {
+        var text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let range = text.range(of: "://") { text = String(text[range.upperBound...]) }
+        while text.hasSuffix("/") { text.removeLast() }
+        guard !text.isEmpty else { return nil }
+        if text.hasPrefix("[") {
+            guard let close = text.firstIndex(of: "]") else { return nil }
+            host = String(text[text.index(after: text.startIndex)..<close])
+            let rest = text[text.index(after: close)...]
+            if rest.hasPrefix(":"), let p = Int(rest.dropFirst()) { port = p }
+        } else if text.filter({ $0 == ":" }).count == 1, let colon = text.firstIndex(of: ":") {
+            host = String(text[..<colon])
+            guard let p = Int(text[text.index(after: colon)...]) else { return nil }
+            port = p
+        } else {
+            host = text
+        }
+        guard !host.isEmpty, (1...65535).contains(port) else { return nil }
+    }
+
+    init(host: String, port: Int = SunlightEndpoint.defaultPort) {
+        self.host = host
+        self.port = port
+    }
+}
+
+enum SunlightError: Error, Equatable, LocalizedError {
+    /// The token was refused (revoked from the PC): pair again.
+    case unauthorized
+    case http(status: Int, code: String?, message: String?)
+    /// The server's certificate is not the pinned one.
+    case pinMismatch
+    case transport(String)
+    case decoding(String)
+
+    var code: String? {
+        if case .http(_, let code, _) = self { return code }
+        return nil
+    }
+
+    var status: Int? {
+        switch self {
+        case .http(let status, _, _): return status
+        case .unauthorized: return 401
+        default: return nil
+        }
+    }
+
+    var errorDescription: String? {
+        switch self {
+        case .unauthorized: return "Sunlight a refusé l'appareil : appaire-le de nouveau."
+        case .http(_, let code, let message):
+            switch code {
+            case "already_installed": return "Ce jeu est déjà installé."
+            case "not_installed": return "Ce jeu n'est pas installé."
+            case "busy": return "Une opération est déjà en cours pour ce jeu."
+            case "provider_unavailable": return "Le client du magasin ne répond pas sur le PC."
+            case "not_supported": return "Ce jeu ne le permet pas."
+            case "not_running": return "Ce jeu ne tourne pas."
+            case "not_downloading": return "Aucun téléchargement en cours pour ce jeu."
+            case "too_many_requests": return "Trop de demandes en attente sur le PC, réessaie dans quelques minutes."
+            default: return message ?? "Erreur de Sunlight"
+            }
+        case .pinMismatch: return "Le certificat de Sunlight a changé. Appaire de nouveau ce PC."
+        case .transport(let message): return message
+        case .decoding: return "Réponse de Sunlight illisible."
+        }
+    }
+}
+
+/// Lowercase hex without separators, the form Sunlight publishes.
+func normalizedFingerprint(_ text: String?) -> String? {
+    guard let text else { return nil }
+    let hex = text.lowercased().filter { $0.isHexDigit }
+    return hex.isEmpty ? nil : hex
+}
+
+/// Checks the server's certificate against the pinned fingerprint.
+final class SunlightPinningDelegate: NSObject, URLSessionDelegate, URLSessionDataDelegate {
+    private let lock = NSLock()
+    private var pinned: String?
+    private var observed: String?
+    private var failed = false
+
+    /// Called on the session's queue for streaming tasks (events).
+    var onData: ((URLSessionDataTask, Data) -> Void)?
+    var onResponse: ((URLSessionDataTask, URLResponse) -> URLSession.ResponseDisposition)?
+    var onComplete: ((URLSessionTask, Error?) -> Void)?
+
+    init(fingerprint: String?) {
+        pinned = normalizedFingerprint(fingerprint)
+    }
+
+    var pinnedFingerprint: String? {
+        get { lock.lock(); defer { lock.unlock() }; return pinned }
+        set { lock.lock(); pinned = normalizedFingerprint(newValue); lock.unlock() }
+    }
+
+    /// The fingerprint of the last certificate seen.
+    var observedFingerprint: String? { lock.lock(); defer { lock.unlock() }; return observed }
+
+    /// True when the last connection was refused because of the pin.
+    var lastFailedPin: Bool { lock.lock(); defer { lock.unlock() }; return failed }
+
+    static func fingerprint(of trust: SecTrust) -> String? {
+        guard let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate], let leaf = chain.first else { return nil }
+        let der = SecCertificateCopyData(leaf) as Data
+        return SHA256.hash(data: der).map { String(format: "%02x", $0) }.joined()
+    }
+
+    func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
+                    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
+              let trust = challenge.protectionSpace.serverTrust else {
+            completionHandler(.performDefaultHandling, nil)
+            return
+        }
+        let seen = Self.fingerprint(of: trust)
+        lock.lock()
+        observed = seen
+        let expected = pinned
+        let accept = seen != nil && (expected == nil || expected == seen)
+        failed = !accept
+        lock.unlock()
+        if accept {
+            completionHandler(.useCredential, URLCredential(trust: trust))
+        } else {
+            completionHandler(.cancelAuthenticationChallenge, nil)
+        }
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
+                    completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+        completionHandler(onResponse?(dataTask, response) ?? .allow)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        onData?(dataTask, data)
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        onComplete?(task, error)
+    }
+}
+
+final class SunlightClient {
+    let endpoint: SunlightEndpoint
+    var token: String?
+    private let delegate: SunlightPinningDelegate
+    private let session: URLSession
+    private let decoder = SunlightJSON.decoder()
+
+    init(endpoint: SunlightEndpoint, fingerprint: String?, token: String?) {
+        self.endpoint = endpoint
+        self.token = token
+        delegate = SunlightPinningDelegate(fingerprint: fingerprint)
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 15
+        config.waitsForConnectivity = false
+        session = URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
+    }
+
+    deinit { session.invalidateAndCancel() }
+
+    var pinnedFingerprint: String? {
+        get { delegate.pinnedFingerprint }
+        set { delegate.pinnedFingerprint = newValue }
+    }
+
+    var observedFingerprint: String? { delegate.observedFingerprint }
+
+    // MARK: Requests
+
+    func request(_ method: String, _ path: String, query: [URLQueryItem] = [], body: Encodable? = nil) -> URLRequest {
+        var components = URLComponents(url: endpoint.baseURL.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
+        if !query.isEmpty { components.queryItems = query }
+        var request = URLRequest(url: components.url!)
+        request.httpMethod = method
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        if let body {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try? JSONEncoder().encode(AnyEncodable(body))
+        }
+        return request
+    }
+
+    /// Runs a request and returns the body of a 2xx answer.
+    func send(_ request: URLRequest) async throws -> Data {
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: request)
+        } catch {
+            if delegate.lastFailedPin { throw SunlightError.pinMismatch }
+            throw SunlightError.transport((error as NSError).localizedDescription)
+        }
+        guard let http = response as? HTTPURLResponse else { throw SunlightError.transport("Réponse invalide") }
+        if http.statusCode == 401 { throw SunlightError.unauthorized }
+        guard (200..<300).contains(http.statusCode) else {
+            let detail = try? decoder.decode(SunlightErrorBody.self, from: data).error
+            throw SunlightError.http(status: http.statusCode, code: detail?.code, message: detail?.message)
+        }
+        return data
+    }
+
+    func get<T: Decodable>(_ path: String, query: [URLQueryItem] = [], as type: T.Type = T.self) async throws -> T {
+        try decode(try await send(request("GET", path, query: query)))
+    }
+
+    func post<T: Decodable>(_ path: String, body: Encodable? = nil, as type: T.Type = T.self) async throws -> T {
+        try decode(try await send(request("POST", path, body: body)))
+    }
+
+    private func decode<T: Decodable>(_ data: Data) throws -> T {
+        do { return try decoder.decode(T.self, from: data) } catch { throw SunlightError.decoding("\(error)") }
+    }
+
+    // MARK: API
+
+    func info() async throws -> SunlightInfo { try await get("v1/info") }
+
+    func startPairing(name: String, pin: String) async throws -> SunlightPairStart {
+        try await post("v1/pair", body: ["name": name, "pin": pin])
+    }
+
+    func pairStatus(id: String) async throws -> SunlightPairStatus {
+        try await get("v1/pair/\(id)")
+    }
+
+    /// Revokes this device's own token (newer servers; 404 on older ones).
+    func unpair() async throws {
+        _ = try await send(request("DELETE", "v1/pair"))
+    }
+
+    func providers() async throws -> [SunlightProviderInfo] {
+        try await get("v1/providers", as: SunlightProvidersResponse.self).providers
+    }
+
+    func games(refresh: Bool = false) async throws -> [SunlightGame] {
+        try await get("v1/games", query: refresh ? [URLQueryItem(name: "refresh", value: "true")] : [],
+                      as: SunlightGamesResponse.self).games
+    }
+
+    func game(_ key: SunlightGameKey, language: String?) async throws -> SunlightGame {
+        try await get(gamePath(key), query: language.map { [URLQueryItem(name: "lang", value: $0)] } ?? [])
+    }
+
+    func downloads() async throws -> [SunlightDownload] {
+        try await get("v1/downloads", as: SunlightDownloadsResponse.self).downloads
+    }
+
+    func sessions() async throws -> SunlightSessionsResponse { try await get("v1/sessions") }
+
+    func system() async throws -> SunlightSystem { try await get("v1/system") }
+
+    func install(_ key: SunlightGameKey) async throws -> SunlightDownload? {
+        let data = try await send(request("POST", gamePath(key) + "/install"))
+        return try? decoder.decode(SunlightDownload.self, from: data)
+    }
+
+    func uninstall(_ key: SunlightGameKey) async throws {
+        _ = try await send(request("POST", gamePath(key) + "/uninstall"))
+    }
+
+    func cancel(_ key: SunlightGameKey) async throws {
+        _ = try await send(request("POST", gamePath(key) + "/cancel"))
+    }
+
+    func pause(_ key: SunlightGameKey) async throws {
+        _ = try await send(request("POST", gamePath(key) + "/pause"))
+    }
+
+    func resume(_ key: SunlightGameKey) async throws {
+        _ = try await send(request("POST", gamePath(key) + "/resume"))
+    }
+
+    func update(_ key: SunlightGameKey) async throws {
+        _ = try await send(request("POST", gamePath(key) + "/update"))
+    }
+
+    func launch(_ key: SunlightGameKey) async throws -> SunlightLaunchResponse {
+        try await post(gamePath(key) + "/launch")
+    }
+
+    func stop(_ key: SunlightGameKey) async throws {
+        _ = try await send(request("POST", gamePath(key) + "/stop"))
+    }
+
+    /// An image served by Sunlight (local artwork of custom games), or any
+    /// URL relative to the server.
+    func data(at url: URL) async throws -> Data {
+        var request = URLRequest(url: url)
+        if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        return try await send(request)
+    }
+
+    /// Absolute URL of an artwork value: a full URL, or a path on the server.
+    func resolve(_ value: String?) -> URL? {
+        guard let value, !value.isEmpty else { return nil }
+        if value.hasPrefix("http://") || value.hasPrefix("https://") { return URL(string: value) }
+        return URL(string: value, relativeTo: endpoint.baseURL)?.absoluteURL
+    }
+
+    /// True when `url` points at this server (and so needs the token).
+    func isServerURL(_ url: URL) -> Bool {
+        url.host?.lowercased() == endpoint.baseURL.host?.lowercased() && url.port == endpoint.port
+    }
+
+    private func gamePath(_ key: SunlightGameKey) -> String {
+        let allowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))
+        let provider = key.provider.addingPercentEncoding(withAllowedCharacters: allowed) ?? key.provider
+        let id = key.id.addingPercentEncoding(withAllowedCharacters: allowed) ?? key.id
+        return "v1/games/\(provider)/\(id)"
+    }
+
+    // MARK: Events
+
+    /// Opens GET /v1/events. The stream reconnects by itself until stopped.
+    func events(onEvent: @escaping (SunlightEvent) -> Void,
+                onState: @escaping (SunlightEventStream.State) -> Void) -> SunlightEventStream {
+        let stream = SunlightEventStream(client: self, onEvent: onEvent, onState: onState)
+        stream.start()
+        return stream
+    }
+
+    fileprivate func makeStreamingSession(delegate: SunlightPinningDelegate) -> URLSession {
+        let config = URLSessionConfiguration.ephemeral
+        // Sunlight pings every 15 s.
+        config.timeoutIntervalForRequest = 60
+        config.timeoutIntervalForResource = 24 * 3600
+        return URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
+    }
+}
+
+/// The SSE connection, with reconnection after `retry:` (or 3 s, growing).
+final class SunlightEventStream {
+    enum State: Equatable { case connecting, open, closed, unauthorized, pinMismatch }
+
+    private weak var client: SunlightClient?
+    private let onEvent: (SunlightEvent) -> Void
+    private let onState: (State) -> Void
+    private let queue = DispatchQueue(label: "moonshine.sunlight.events")
+    private var session: URLSession?
+    private var task: URLSessionDataTask?
+    private var parser = SSEParser()
+    private var stopped = false
+    private var failures = 0
+    private var lastEventID: String?
+    private var retryMilliseconds = 3000
+
+    fileprivate init(client: SunlightClient, onEvent: @escaping (SunlightEvent) -> Void,
+                     onState: @escaping (State) -> Void) {
+        self.client = client
+        self.onEvent = onEvent
+        self.onState = onState
+    }
+
+    func start() {
+        queue.async { self.connect() }
+    }
+
+    func stop() {
+        queue.async {
+            self.stopped = true
+            self.task?.cancel()
+            self.session?.invalidateAndCancel()
+            self.session = nil
+        }
+    }
+
+    private func report(_ state: State) {
+        DispatchQueue.main.async { self.onState(state) }
+    }
+
+    private func connect() {
+        guard !stopped, let client else { return }
+        let delegate = SunlightPinningDelegate(fingerprint: client.pinnedFingerprint)
+        delegate.onResponse = { [weak self] _, response in
+            guard let self else { return .cancel }
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            if status == 401 {
+                self.queue.async { self.stopped = true }
+                self.report(.unauthorized)
+                return .cancel
+            }
+            guard status == 200 else { return .cancel }
+            self.queue.async { self.failures = 0 }
+            self.report(.open)
+            return .allow
+        }
+        delegate.onData = { [weak self] _, data in
+            guard let self else { return }
+            self.queue.async {
+                let messages = self.parser.feed(data)
+                if let id = self.parser.lastEventID { self.lastEventID = id }
+                if let ms = self.parser.retryMilliseconds { self.retryMilliseconds = ms }
+                for message in messages {
+                    let event = SunlightEvent.decode(message)
+                    DispatchQueue.main.async { self.onEvent(event) }
+                }
+            }
+        }
+        delegate.onComplete = { [weak self, weak delegate] _, _ in
+            guard let self else { return }
+            let pinFailed = delegate?.lastFailedPin ?? false
+            self.queue.async { self.retry(pinFailed: pinFailed) }
+        }
+        var request = client.request("GET", "v1/events")
+        request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+        if let lastEventID { request.setValue(lastEventID, forHTTPHeaderField: "Last-Event-ID") }
+        session?.invalidateAndCancel()
+        let session = client.makeStreamingSession(delegate: delegate)
+        self.session = session
+        parser = SSEParser()
+        report(.connecting)
+        let task = session.dataTask(with: request)
+        self.task = task
+        task.resume()
+    }
+
+    private func retry(pinFailed: Bool) {
+        guard !stopped else { return }
+        if pinFailed {
+            stopped = true
+            report(.pinMismatch)
+            return
+        }
+        failures += 1
+        report(.closed)
+        let base = Double(retryMilliseconds) / 1000
+        let delay = min(base * pow(2, Double(min(failures - 1, 4))), 60)
+        queue.asyncAfter(deadline: .now() + delay) { self.connect() }
+    }
+}
+
+/// Type-erased Encodable for request bodies.
+private struct AnyEncodable: Encodable {
+    let value: Encodable
+    init(_ value: Encodable) { self.value = value }
+    func encode(to encoder: Encoder) throws { try value.encode(to: encoder) }
+}
