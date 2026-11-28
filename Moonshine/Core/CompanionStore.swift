@@ -47,6 +47,13 @@ final class CompanionStore: ObservableObject {
 
     @Published private(set) var records: [String: CompanionRecord] = [:]   // by Sunshine host uuid
     @Published private(set) var discovered: [DiscoveredCompanion] = []
+    /// Seen over Bonjour.
+    private var bonjourFound: [DiscoveredCompanion] = []
+    /// Found on Sunlight's default port at a PC's address, for networks
+    /// Bonjour does not cross (Docker bridge, VLANs, mDNS filtered): by
+    /// Sunshine host uuid.
+    private var probed: [String: DiscoveredCompanion] = [:]
+    private var lastProbe: [String: Date] = [:]
     @Published private(set) var status: CompanionStatus = .none
     @Published private(set) var pairing: SunlightPairingPhase = .idle
     @Published private(set) var info: SunlightInfo?
@@ -120,7 +127,7 @@ final class CompanionStore: ObservableObject {
             .sink { [weak self] _ in DispatchQueue.main.async { self?.selectedHostChanged() } }
             .store(in: &cancellables)
         store.$hosts.receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in DispatchQueue.main.async { self?.matchDiscovered() } }
+            .sink { [weak self] _ in DispatchQueue.main.async { self?.matchDiscovered(); self?.probeHosts() } }
             .store(in: &cancellables)
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(foreground), name: UIApplication.didBecomeActiveNotification, object: nil)
@@ -131,6 +138,8 @@ final class CompanionStore: ObservableObject {
     @objc private func foreground() {
         guard started, !store.isStreaming else { return }
         browser.start()
+        lastProbe = [:]
+        probeHosts()
         connect()
     }
 
@@ -199,8 +208,48 @@ final class CompanionStore: ObservableObject {
     // MARK: Discovery
 
     private func discoveredChanged(_ list: [DiscoveredCompanion]) {
-        discovered = list
+        bonjourFound = list
+        publishDiscovered()
+    }
+
+    /// Bonjour first; a probed companion only when Bonjour lacks it.
+    private func publishDiscovered() {
+        var all = bonjourFound
+        for companion in probed.values where !all.contains(where: { $0.serverID == companion.serverID }) {
+            all.append(companion)
+        }
+        discovered = all
         matchDiscovered()
+    }
+
+    /// Sunlight runs next to Sunshine: asks `/v1/info` (no token, nothing
+    /// secret sent) on the default port of each PC Bonjour found nothing
+    /// for. Kept only when it names this Sunshine, or names none. At most
+    /// once a minute per PC, and again when the app comes back.
+    private func probeHosts() {
+        let now = Date()
+        for host in store.hosts where match(for: host) == nil {
+            guard let address = host.activeAddress ?? host.localAddress ?? host.address,
+                  now.timeIntervalSince(lastProbe[host.uuid] ?? .distantPast) > 60 else { continue }
+            lastProbe[host.uuid] = now
+            let hostID = host.uuid
+            let endpoint = SunlightEndpoint(host: Self.bareHost(address))
+            Task { @MainActor in
+                let client = SunlightClient(endpoint: endpoint, fingerprint: nil, token: nil)
+                guard let info = try? await client.info() else { return }
+                if let sunshineID = info.sunshineID, sunshineID.caseInsensitiveCompare(hostID) != .orderedSame { return }
+                let txt: [String: String] = [
+                    "id": info.id,
+                    "fp": info.fingerprint ?? "",
+                    "api": info.apiVersion.map(String.init) ?? "",
+                    "version": info.version ?? "",
+                    "stores": (info.providers ?? []).joined(separator: ","),
+                    "sunshine_id": info.sunshineID ?? hostID,
+                ]
+                self.probed[hostID] = DiscoveredCompanion(name: info.name, txt: txt, endpoint: endpoint)
+                self.publishDiscovered()
+            }
+        }
     }
 
     /// The companion of `host`: Sunshine's id first, the same address else.
