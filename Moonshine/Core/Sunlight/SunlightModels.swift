@@ -26,11 +26,15 @@ struct SunlightInfo: Decodable, Equatable {
     /// Additions this server has: "cancel", "unpair", "activity", "marks",
     /// "libraries", "launch_options", "release_date_iso"...
     var features: [String]?
+    /// Whose certificate the HTTPS port serves: "sunshine" (Sunshine's own,
+    /// for "sunshine_pairing") or "sunlight".
+    var tlsSource: String?
 
     enum CodingKeys: String, CodingKey {
         case name, id, version, providers, fingerprint, paired, features
         case apiVersion = "api_version"
         case sunshineID = "sunshine_id"
+        case tlsSource = "tls_source"
     }
 }
 

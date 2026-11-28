@@ -101,6 +101,7 @@ enum SunlightError: Error, Equatable, LocalizedError {
             case "not_supported": return "Ce jeu ne le permet pas."
             case "not_running": return "Ce jeu ne tourne pas."
             case "not_downloading": return "Aucun téléchargement en cours pour ce jeu."
+            case "sunshine_paired": return "Cet appareil est appairé par Sunshine : retire-le dans Sunshine."
             case "pair_denied": return "L'appairage a été refusé sur le PC."
             case "pair_expired": return "Le code a expiré. Recommence l'appairage."
             case "pair_not_found": return "Le PC ne connaît plus cette demande d'appairage."
@@ -133,8 +134,12 @@ final class SunlightPinningDelegate: NSObject, URLSessionDelegate, URLSessionDat
     var onResponse: ((URLSessionDataTask, URLResponse) -> URLSession.ResponseDisposition)?
     var onComplete: ((URLSessionTask, Error?) -> Void)?
 
-    init(fingerprint: String?) {
+    /// Answers the TLS client-certificate request ("sunshine_pairing").
+    let identity: SunlightClientIdentity?
+
+    init(fingerprint: String?, identity: SunlightClientIdentity? = nil) {
         pinned = normalizedFingerprint(fingerprint)
+        self.identity = identity
     }
 
     var pinnedFingerprint: String? {
@@ -156,6 +161,16 @@ final class SunlightPinningDelegate: NSObject, URLSessionDelegate, URLSessionDat
 
     func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
                     completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        if challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodClientCertificate {
+            // Sunlight asks for a certificate without requiring one: with
+            // none, the request goes on and the token (or a 401) decides.
+            if let identity {
+                completionHandler(.useCredential, identity.credential)
+            } else {
+                completionHandler(.performDefaultHandling, nil)
+            }
+            return
+        }
         guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
               let trust = challenge.protectionSpace.serverTrust else {
             completionHandler(.performDefaultHandling, nil)
@@ -192,14 +207,17 @@ final class SunlightPinningDelegate: NSObject, URLSessionDelegate, URLSessionDat
 final class SunlightClient {
     let endpoint: SunlightEndpoint
     var token: String?
+    /// Moonlight's client certificate, sent when Sunlight asks for one.
+    let identity: SunlightClientIdentity?
     private let delegate: SunlightPinningDelegate
     private let session: URLSession
     private let decoder = SunlightJSON.decoder()
 
-    init(endpoint: SunlightEndpoint, fingerprint: String?, token: String?) {
+    init(endpoint: SunlightEndpoint, fingerprint: String?, token: String?, identity: SunlightClientIdentity? = nil) {
         self.endpoint = endpoint
         self.token = token
-        delegate = SunlightPinningDelegate(fingerprint: fingerprint)
+        self.identity = identity
+        delegate = SunlightPinningDelegate(fingerprint: fingerprint, identity: identity)
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 15
         config.waitsForConnectivity = false
@@ -261,6 +279,9 @@ final class SunlightClient {
     // MARK: API
 
     func info() async throws -> SunlightInfo { try await get("v1/info") }
+
+    /// How this client is authenticated ("sunshine_pairing" servers).
+    func me() async throws -> SunlightMe { try await get("v1/me") }
 
     func startPairing(name: String, pin: String) async throws -> SunlightPairStart {
         try await post("v1/pair", body: ["name": name, "pin": pin])
@@ -447,7 +468,8 @@ final class SunlightEventStream {
 
     private func connect() {
         guard !stopped, let client else { return }
-        let delegate = SunlightPinningDelegate(fingerprint: client.pinnedFingerprint)
+        // Same pin and identity as the client's requests.
+        let delegate = SunlightPinningDelegate(fingerprint: client.pinnedFingerprint, identity: client.identity)
         delegate.onResponse = { [weak self] _, response in
             guard let self else { return .cancel }
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0

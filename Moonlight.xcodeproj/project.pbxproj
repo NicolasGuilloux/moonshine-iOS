@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		AB49E612082E1418616EF3DE /* SunlightAuth.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D965C8D7571B17941E88F1C /* SunlightAuth.swift */; };
 		70F1DD079D409DB380921C54 /* CompanionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2373BF8817CE5049766E0D25 /* CompanionView.swift */; };
 		4236A3107B2EC7AF16174903 /* DownloadsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AA8550AB1F9A222EE9D6A9D /* DownloadsView.swift */; };
 		EBE155784365E2CBA598034A /* CompanionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C6D026181A13FB432BCADF5 /* CompanionStore.swift */; };
@@ -201,6 +202,7 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		8D965C8D7571B17941E88F1C /* SunlightAuth.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SunlightAuth.swift; path = Moonshine/Core/Sunlight/SunlightAuth.swift; sourceTree = SOURCE_ROOT; };
 		2373BF8817CE5049766E0D25 /* CompanionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CompanionView.swift; path = Moonshine/Views/CompanionView.swift; sourceTree = SOURCE_ROOT; };
 		5AA8550AB1F9A222EE9D6A9D /* DownloadsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = DownloadsView.swift; path = Moonshine/Views/DownloadsView.swift; sourceTree = SOURCE_ROOT; };
 		9C6D026181A13FB432BCADF5 /* CompanionStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CompanionStore.swift; path = Moonshine/Core/CompanionStore.swift; sourceTree = SOURCE_ROOT; };
@@ -431,6 +433,7 @@
 		84729BCEF9207EB1402B5442 /* Sunlight */ = {
 			isa = PBXGroup;
 			children = (
+				8D965C8D7571B17941E88F1C /* SunlightAuth.swift */,
 				441538A824C220015F9DE386 /* SunlightFormat.swift */,
 				D9B54AE7FBF417FEFFE88283 /* SunlightDiscovery.swift */,
 				D62FF28CE06A57AFFC680B70 /* SunlightPairing.swift */,
@@ -1020,6 +1023,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				AB49E612082E1418616EF3DE /* SunlightAuth.swift in Sources */,
 				70F1DD079D409DB380921C54 /* CompanionView.swift in Sources */,
 				4236A3107B2EC7AF16174903 /* DownloadsView.swift in Sources */,
 				EBE155784365E2CBA598034A /* CompanionStore.swift in Sources */,
