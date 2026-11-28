@@ -15,6 +15,7 @@ enum Route: Hashable {
     case addHost
     case pairing
     case settings
+    case artwork
     case bitrate(hostID: String?, appID: String?)
 }
 

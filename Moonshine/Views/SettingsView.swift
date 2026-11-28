@@ -6,12 +6,13 @@
 import SwiftUI
 
 private enum Setting: CaseIterable {
-    case bitrate, resolution, framerate, codec, hdr, audio, audioOnPC, optimize, multiController, swapAB, framePacing, stats, about
+    case bitrate, artwork, resolution, framerate, codec, hdr, audio, audioOnPC, optimize, multiController, swapAB, framePacing, stats, about
 }
 
 struct SettingsView: View {
     @EnvironmentObject private var prefs: StreamPrefs
     @EnvironmentObject private var router: Router
+    @EnvironmentObject private var artwork: ArtworkStore
 
     @State private var focus = 0
 
@@ -54,6 +55,11 @@ struct SettingsView: View {
         switch setting {
         case .bitrate:
             MenuRow(symbol: "speedometer", title: "Débit par défaut", subtitle: BitrateFormat.label(prefs.bitrateKbps), focused: focused) {
+                Image(systemName: "chevron.right").foregroundStyle(Theme.textDim)
+            }
+        case .artwork:
+            MenuRow(symbol: "photo.stack.fill", title: "Jaquettes SteamGridDB",
+                    subtitle: artwork.isEnabled ? "Activées" : "Ajoute une clé d'API gratuite", focused: focused) {
                 Image(systemName: "chevron.right").foregroundStyle(Theme.textDim)
             }
         case .resolution:
@@ -100,6 +106,7 @@ struct SettingsView: View {
 
     private func activate(_ setting: Setting) {
         if setting == .bitrate { router.push(.bitrate(hostID: nil, appID: nil)); return }
+        if setting == .artwork { router.push(.artwork); return }
         change(setting, by: 1, wrap: true)
     }
 
@@ -129,7 +136,7 @@ struct SettingsView: View {
         case .swapAB: prefs.swapABXY.toggle()
         case .framePacing: prefs.framePacing.toggle()
         case .stats: prefs.statsOverlay.toggle()
-        case .about: return
+        case .about, .artwork: return
         }
         prefs.save()
     }

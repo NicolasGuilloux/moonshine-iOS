@@ -16,6 +16,7 @@ struct GameDetailView: View {
     @EnvironmentObject private var store: HostStore
     @EnvironmentObject private var prefs: StreamPrefs
     @EnvironmentObject private var router: Router
+    @EnvironmentObject private var artwork: ArtworkStore
     @Environment(\.launcher) private var launcher
 
     @State private var focus = 0
@@ -40,7 +41,7 @@ struct GameDetailView: View {
         GeometryReader { geo in
             let portrait = geo.size.height > geo.size.width
             ZStack {
-                Backdrop(image: app.flatMap { store.boxArt(for: $0) })
+                Backdrop(image: store.backdrop(for: app, artwork: artwork))
                 if let app {
                     VStack(alignment: .leading, spacing: 0) {
                         ScreenHeader(title: "", back: router.pop)
@@ -93,10 +94,19 @@ struct GameDetailView: View {
 
     private func info(_ app: TemporaryApp, centered: Bool) -> some View {
         VStack(alignment: centered ? .center : .leading, spacing: 6) {
-            Text(app.name ?? "")
-                .font(.system(.largeTitle, design: .rounded).weight(.heavy))
-                .foregroundStyle(Theme.text)
-                .multilineTextAlignment(centered ? .center : .leading)
+            if let logo = artwork.image(.logo, for: app.name ?? "") {
+                Image(uiImage: logo)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: 320, maxHeight: 110, alignment: centered ? .center : .leading)
+                    .shadow(color: .black.opacity(0.6), radius: 12)
+                    .accessibilityLabel(app.name ?? "")
+            } else {
+                Text(app.name ?? "")
+                    .font(.system(.largeTitle, design: .rounded).weight(.heavy))
+                    .foregroundStyle(Theme.text)
+                    .multilineTextAlignment(centered ? .center : .leading)
+            }
             HStack(spacing: 10) {
                 Label(app.host?.name ?? "", systemImage: "desktopcomputer")
                 if app.hdrSupported { Text("HDR").font(.caption.weight(.heavy)).padding(.horizontal, 6).padding(.vertical, 2)

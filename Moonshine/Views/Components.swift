@@ -9,11 +9,12 @@ import SwiftUI
 struct CoverArt: View {
     let app: TemporaryApp
     @EnvironmentObject private var store: HostStore
+    @EnvironmentObject private var artwork: ArtworkStore
 
     var body: some View {
-        let _ = store.artVersion
+        let _ = (store.artVersion, artwork.version)
         ZStack {
-            if let image = store.boxArt(for: app) {
+            if let image = artwork.image(.grid, for: app.name ?? "") ?? store.boxArt(for: app) {
                 Image(uiImage: image).resizable().scaledToFill()
             } else {
                 GeneratedCover(title: app.name ?? "?")
@@ -206,4 +207,12 @@ struct ToastView: View {
 func step(_ index: Int, by delta: Int, count: Int) -> Int {
     guard count > 0 else { return 0 }
     return min(max(index + delta, 0), count - 1)
+}
+
+extension HostStore {
+    /// The wide background of a game: SteamGridDB hero, else its cover.
+    func backdrop(for app: TemporaryApp?, artwork: ArtworkStore) -> UIImage? {
+        guard let app else { return nil }
+        return artwork.image(.hero, for: app.name ?? "") ?? artwork.image(.grid, for: app.name ?? "") ?? boxArt(for: app)
+    }
 }

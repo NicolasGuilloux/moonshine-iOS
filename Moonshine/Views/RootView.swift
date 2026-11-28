@@ -47,6 +47,7 @@ struct RootView: View {
         case .addHost: AddHostView()
         case .pairing: PairingView()
         case .settings: SettingsView()
+        case .artwork: ArtworkSettingsView()
         case .bitrate(let hostID, let appID): BitrateView(hostID: hostID, appID: appID)
         }
     }

@@ -17,6 +17,7 @@ struct LibraryView: View {
     @EnvironmentObject private var store: HostStore
     @EnvironmentObject private var prefs: StreamPrefs
     @EnvironmentObject private var router: Router
+    @EnvironmentObject private var artwork: ArtworkStore
     @Environment(\.launcher) private var launcher
 
     @State private var focus: LibraryFocus = .grid(0)
@@ -33,7 +34,7 @@ struct LibraryView: View {
         GeometryReader { geo in
             let cols = columnCount(for: geo.size)
             ZStack {
-                Backdrop(image: focusedGame.flatMap { store.boxArt(for: $0) })
+                Backdrop(image: store.backdrop(for: focusedGame, artwork: artwork))
                 VStack(spacing: 0) {
                     header
                         .padding(.horizontal, 20)

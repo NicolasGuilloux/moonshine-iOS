@@ -55,6 +55,8 @@
 		98D585701C0ED0E800F6CC00 /* TemporarySettings.m in Sources */ = {isa = PBXBuildFile; fileRef = 98D5856F1C0ED0E800F6CC00 /* TemporarySettings.m */; };
 		9A70478B8DEFDA019B4A5470 /* LibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B72543F59CC8FB3C4DE80FE5 /* LibraryView.swift */; };
 		AE474029A194BA9CCB235FEE /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 22D24FDF8A88FFBC9DDF0A8A /* RootView.swift */; };
+		B30D4DF4B949B552BFD841AB /* ArtworkStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74F5432F9D05D1734A50E1CA /* ArtworkStore.swift */; };
+		BEE7484CA5210151B31C55C4 /* ArtworkSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2CA4E089E8CBC9499B3366F /* ArtworkSettingsView.swift */; };
 		C33E4C638EDD7FFF1891BA4A /* MoonshineRoot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8FAA46AA9C3A3D5A3A09B5D8 /* MoonshineRoot.swift */; };
 		C41E4B09AA86779F2347B0B6 /* Router.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6E748BAB5E74490156B4123 /* Router.swift */; };
 		C5184D5299C7E063BE6B8708 /* AddHostView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6CFA4D3292ED54B1C33BBF78 /* AddHostView.swift */; };
@@ -195,6 +197,7 @@
 		566E9D2B2770B23A00EF7BFE /* Moonlight v1.7.xcdatamodel */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcdatamodel; path = "Moonlight v1.7.xcdatamodel"; sourceTree = "<group>"; };
 		693B3A9A218638CD00982F7B /* Settings.bundle */ = {isa = PBXFileReference; lastKnownFileType = "wrapper.plug-in"; path = Settings.bundle; sourceTree = "<group>"; };
 		6CFA4D3292ED54B1C33BBF78 /* AddHostView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AddHostView.swift; path = Moonshine/Views/AddHostView.swift; sourceTree = SOURCE_ROOT; };
+		74F5432F9D05D1734A50E1CA /* ArtworkStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ArtworkStore.swift; path = Moonshine/Core/ArtworkStore.swift; sourceTree = SOURCE_ROOT; };
 		7F9F494BB67490100FE3029D /* MSStreamConfigFactory.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = MSStreamConfigFactory.m; path = Moonshine/Bridge/MSStreamConfigFactory.m; sourceTree = SOURCE_ROOT; };
 		8A944D65B90309CA57F76848 /* StreamLauncher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StreamLauncher.swift; path = Moonshine/Core/StreamLauncher.swift; sourceTree = SOURCE_ROOT; };
 		8DA640279329F59943054913 /* GameDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = GameDetailView.swift; path = Moonshine/Views/GameDetailView.swift; sourceTree = SOURCE_ROOT; };
@@ -242,6 +245,7 @@
 		AE7A41D7A3D9C9064DB49E50 /* HostsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = HostsView.swift; path = Moonshine/Views/HostsView.swift; sourceTree = SOURCE_ROOT; };
 		B72543F59CC8FB3C4DE80FE5 /* LibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LibraryView.swift; path = Moonshine/Views/LibraryView.swift; sourceTree = SOURCE_ROOT; };
 		B8804548ADF163A34287B074 /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Components.swift; path = Moonshine/Views/Components.swift; sourceTree = SOURCE_ROOT; };
+		C2CA4E089E8CBC9499B3366F /* ArtworkSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ArtworkSettingsView.swift; path = Moonshine/Views/ArtworkSettingsView.swift; sourceTree = SOURCE_ROOT; };
 		CD444869A4A28658F0E6EE12 /* StreamPrefs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StreamPrefs.swift; path = Moonshine/Core/StreamPrefs.swift; sourceTree = SOURCE_ROOT; };
 		D2D74514843DA49A014674F1 /* MSStreamConfigFactory.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = MSStreamConfigFactory.h; path = Moonshine/Bridge/MSStreamConfigFactory.h; sourceTree = SOURCE_ROOT; };
 		D4746EEA1CBC740C006FB401 /* Moonlight-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = "Moonlight-Bridging-Header.h"; path = "Input/Moonlight-Bridging-Header.h"; sourceTree = "<group>"; };
@@ -430,6 +434,7 @@
 				B72543F59CC8FB3C4DE80FE5 /* LibraryView.swift */,
 				22D24FDF8A88FFBC9DDF0A8A /* RootView.swift */,
 				E1F34BECAF8D1B1F173AAC44 /* SettingsView.swift */,
+				C2CA4E089E8CBC9499B3366F /* ArtworkSettingsView.swift */,
 			);
 			name = Views;
 			sourceTree = "<group>";
@@ -462,6 +467,7 @@
 				8A944D65B90309CA57F76848 /* StreamLauncher.swift */,
 				CD444869A4A28658F0E6EE12 /* StreamPrefs.swift */,
 				FB6444FABEF89EF4626DCEE1 /* Theme.swift */,
+				74F5432F9D05D1734A50E1CA /* ArtworkStore.swift */,
 			);
 			name = Core;
 			sourceTree = "<group>";
@@ -1036,6 +1042,8 @@
 				9A70478B8DEFDA019B4A5470 /* LibraryView.swift in Sources */,
 				AE474029A194BA9CCB235FEE /* RootView.swift in Sources */,
 				917D40FBAE83F8C1E7C44C1D /* SettingsView.swift in Sources */,
+				B30D4DF4B949B552BFD841AB /* ArtworkStore.swift in Sources */,
+				BEE7484CA5210151B31C55C4 /* ArtworkSettingsView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1117,7 +1125,7 @@
 				);
 				MARKETING_VERSION = 9.0.2;
 				MTL_ENABLE_DEBUG_INFO = YES;
-				PRODUCT_BUNDLE_IDENTIFIER = "com.moonlight-stream.Moonlight";
+				PRODUCT_BUNDLE_IDENTIFIER = eu.nicolasguilloux.moonshine.tv;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = appletvos;
 				SWIFT_OBJC_BRIDGING_HEADER = "Limelight/Input/Moonlight-Bridging-Header.h";
@@ -1173,7 +1181,7 @@
 				);
 				MARKETING_VERSION = 9.0.2;
 				MTL_ENABLE_DEBUG_INFO = NO;
-				PRODUCT_BUNDLE_IDENTIFIER = "com.moonlight-stream.Moonlight";
+				PRODUCT_BUNDLE_IDENTIFIER = eu.nicolasguilloux.moonshine.tv;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = appletvos;
 				SWIFT_COMPILATION_MODE = wholemodule;
@@ -1215,7 +1223,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				DEVELOPMENT_TEAM = DM46QST4M7;
+				DEVELOPMENT_TEAM = "";
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
@@ -1274,7 +1282,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = YES;
-				DEVELOPMENT_TEAM = DM46QST4M7;
+				DEVELOPMENT_TEAM = "";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
@@ -1339,7 +1347,7 @@
 					"$(PROJECT_DIR)/libs/FFmpeg/lib/iOS-Sim",
 				);
 				MARKETING_VERSION = 9.0.2;
-				PRODUCT_BUNDLE_IDENTIFIER = "com.moonlight-stream.Moonlight";
+				PRODUCT_BUNDLE_IDENTIFIER = eu.nicolasguilloux.moonshine;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE = "";
 				SKIP_INSTALL = NO;
@@ -1391,7 +1399,7 @@
 					"$(PROJECT_DIR)/libs/FFmpeg/lib/iOS-Sim",
 				);
 				MARKETING_VERSION = 9.0.2;
-				PRODUCT_BUNDLE_IDENTIFIER = "com.moonlight-stream.Moonlight";
+				PRODUCT_BUNDLE_IDENTIFIER = eu.nicolasguilloux.moonshine;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE = "";
 				SKIP_INSTALL = NO;

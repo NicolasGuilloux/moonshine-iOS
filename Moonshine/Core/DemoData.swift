@@ -37,6 +37,7 @@ enum DemoData {
         case "hosts": router.push(.hosts)
         case "addHost": router.push(.addHost)
         case "settings": router.push(.settings)
+        case "artwork": router.push(.artwork)
         case "bitrate": router.push(.bitrate(hostID: nil, appID: nil))
         default: break
         }
