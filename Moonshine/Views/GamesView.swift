@@ -66,7 +66,7 @@ struct GamesView: View {
 
     var body: some View {
         GeometryReader { geo in
-            let cols = max(2, Int((min(geo.size.width, 900) - 40 + 12) / (110 + 12)))
+            let cols = Self.columnCount(width: geo.size.width)
             ZStack(alignment: .top) {
                 Backdrop(image: store.backdrop(for: focusedGame, artwork: artwork))
                 ScrollViewReader { proxy in
@@ -131,6 +131,13 @@ struct GamesView: View {
         .onChange(of: list.count) { _, count in
             if case .game(let i) = focus, i >= count { focus = count > 0 ? .game(count - 1) : .filter(current) }
         }
+    }
+
+    /// Covers of at least 110 pt, 12 pt apart, inside 20 pt margins.
+    private static func columnCount(width: CGFloat) -> Int {
+        let usable: CGFloat = min(width, 900) - 40 + 12
+        let fit = Int(usable / CGFloat(122))
+        return max(2, fit)
     }
 
     private var focusedGame: TemporaryApp? {
