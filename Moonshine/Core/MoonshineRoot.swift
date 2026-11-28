@@ -62,7 +62,10 @@ import SwiftUI
             if arguments.contains("-MoonshineSunlightLive") {
                 companion.start()
                 // -MoonshineAutoPair: show a PIN as soon as it is found.
-                if arguments.contains("-MoonshineAutoPair") { autoPair(companion: companion, attempts: 40) }
+                // -MoonshineAutoPairCancel: and give up 5 s later (withdraws the PIN).
+                if arguments.contains("-MoonshineAutoPair") || arguments.contains("-MoonshineAutoPairCancel") {
+                    autoPair(companion: companion, attempts: 40, cancelAfter: arguments.contains("-MoonshineAutoPairCancel") ? 5 : nil)
+                }
             }
             return navigation
         }
@@ -84,12 +87,15 @@ import SwiftUI
 
 #if DEBUG
 extension MoonshineRoot {
-    fileprivate static func autoPair(companion: CompanionStore, attempts: Int) {
+    fileprivate static func autoPair(companion: CompanionStore, attempts: Int, cancelAfter: TimeInterval?) {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
             if companion.status == .unpaired {
                 companion.startPairing()
+                if let cancelAfter {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + cancelAfter) { companion.cancelPairing() }
+                }
             } else if attempts > 0 {
-                autoPair(companion: companion, attempts: attempts - 1)
+                autoPair(companion: companion, attempts: attempts - 1, cancelAfter: cancelAfter)
             }
         }
     }
