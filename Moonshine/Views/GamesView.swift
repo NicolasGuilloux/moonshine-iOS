@@ -2,8 +2,9 @@
 //  GamesView.swift
 //  Moonshine
 //
-//  Every game of the selected PC in a grid, narrowed by filter chips.
-//  "À installer" is greyed: installing games needs a companion on the PC.
+//  Every game of the selected PC in a grid, narrowed by filter chips: the
+//  home's Library tab, or a screen of its own. "À installer" is greyed:
+//  installing games needs a companion on the PC.
 //
 
 import SwiftUI
@@ -34,6 +35,13 @@ private enum GamesFocus: Hashable {
 
 struct GamesView: View {
     let initialFilter: GameFilter
+    /// In the home's Library tab: no back button, room for the home's top
+    /// and tab bars, and the home keeps L1/R1, Y, Menu and B.
+    var embedded = false
+    /// Embedded: false while the home's top bar has the controller.
+    var hasFocus = true
+    /// Embedded: up from the filters, back to the home's top bar.
+    var onExitTop: (() -> Void)? = nil
 
     @EnvironmentObject private var store: HostStore
     @EnvironmentObject private var router: Router
@@ -48,8 +56,11 @@ struct GamesView: View {
     private var current: GameFilter { filter ?? initialFilter }
     private var pcName: String { store.selectedHost?.name ?? "le PC" }
 
-    /// The PC's games, without Desktop and Big Picture (top bar modes).
-    private var allGames: [TemporaryApp] { store.games.filter { !store.isModeApp($0) } }
+    /// The PC's games by name, without Desktop and Big Picture (top bar modes).
+    private var allGames: [TemporaryApp] {
+        store.games.filter { !store.isModeApp($0) }
+            .sorted { ($0.name ?? "").localizedCaseInsensitiveCompare($1.name ?? "") == .orderedAscending }
+    }
 
     /// Every game the PC streams is installed on it, so "Tous" and
     /// "Installés" match until installable games exist.
@@ -72,16 +83,18 @@ struct GamesView: View {
                 ScrollViewReader { proxy in
                     ScrollView {
                         VStack(alignment: .leading, spacing: 0) {
-                            BackButton(action: router.pop)
-                                .padding(.horizontal, 20)
+                            if !embedded {
+                                BackButton(action: router.pop)
+                                    .padding(.horizontal, 20)
+                            }
                             VStack(alignment: .leading, spacing: 4) {
-                                LargeTitle("Jeux")
+                                LargeTitle(embedded ? "Bibliothèque" : "Jeux")
                                 Text("\(allGames.count) jeux sur \(pcName)")
                                     .font(.subheadline)
                                     .foregroundStyle(Theme.textDim)
                             }
                             .padding(.horizontal, 20)
-                            .padding(.top, 14)
+                            .padding(.top, embedded ? 0 : 14)
 
                             filterBar
                                 .padding(.top, 16)
@@ -98,7 +111,7 @@ struct GamesView: View {
                                     ForEach(Array(list.enumerated()), id: \.element.id) { index, app in
                                         GridCover(app: app, running: store.isRunning(app),
                                                   label: store.lastPlayedLabel(app),
-                                                  focused: focus == .game(index))
+                                                  focused: hasFocus && focus == .game(index))
                                             .id(index)
                                             .onTapGesture { focus = .game(index); open(app) }
                                     }
@@ -107,8 +120,8 @@ struct GamesView: View {
                                 .padding(.top, 18)
                             }
                         }
-                        .padding(.top, 6)
-                        .padding(.bottom, 60)
+                        .padding(.top, embedded ? 70 : 6)
+                        .padding(.bottom, embedded ? 130 : 60)
                         .frame(maxWidth: 900)
                         .frame(maxWidth: .infinity)
                     }
@@ -117,16 +130,18 @@ struct GamesView: View {
                         if case .game(let i) = new { withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(i, anchor: .center) } }
                     }
                 }
-                VStack {
-                    Spacer()
-                    HintBar(hints: [("A", "Ouvrir"), ("X", "Jouer"), ("L1 R1", "Filtre"), ("B", "Retour")])
-                        .padding(.bottom, 8)
+                if !embedded {
+                    VStack {
+                        Spacer()
+                        HintBar(hints: [("A", "Ouvrir"), ("X", "Jouer"), ("L1 R1", "Filtre"), ("B", "Retour")])
+                            .padding(.bottom, 8)
+                    }
                 }
             }
             .onAppear { columns = cols }
             .onChange(of: cols) { _, new in columns = new }
         }
-        .onPad(route, perform: handle)
+        .onPad(embedded ? .library : route, perform: handlePad)
         .onAppear { if focus == nil { focus = list.isEmpty ? .filter(current) : .game(0) } }
         .onChange(of: list.count) { _, count in
             if case .game(let i) = focus, i >= count { focus = count > 0 ? .game(count - 1) : .filter(current) }
@@ -168,7 +183,7 @@ struct GamesView: View {
 
     private func chip(_ item: GameFilter) -> some View {
         let selected = current == item
-        let focused = focus == .filter(item)
+        let focused = hasFocus && focus == .filter(item)
         let count = item.isAvailable ? games(for: item).count : nil
         return Button { choose(item) } label: {
             HStack(spacing: 6) {
@@ -200,6 +215,18 @@ struct GamesView: View {
     private func open(_ app: TemporaryApp) {
         guard let host = app.host, let id = app.id else { return }
         router.push(.game(hostID: host.uuid, appID: id))
+    }
+
+    private func handlePad(_ button: PadButton) {
+        guard embedded else { handle(button); return }
+        guard hasFocus else { return }
+        switch button {
+        case .l1, .r1, .y, .menu, .options, .b: return   // the home's
+        case .up:
+            if case .filter = focus { onExitTop?(); return }
+        default: break
+        }
+        handle(button)
     }
 
     private func handle(_ button: PadButton) {

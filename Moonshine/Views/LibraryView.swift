@@ -2,19 +2,23 @@
 //  LibraryView.swift
 //  Moonshine
 //
-//  The home screen: the PC and its modes at the top, the Library and
-//  Options tabs, search, and the floating tab bar. Downloads and "À
-//  installer" are shown greyed: installing games needs a companion on the
-//  PC that does not exist yet.
+//  The home screen: the PC and its modes at the top, the Home, Library
+//  and Options tabs, search, and the floating tab bar. Downloads is shown
+//  greyed: installing games needs a companion on the PC that does not
+//  exist yet.
 //
 
 import SwiftUI
 
 enum HomeTab: CaseIterable {
-    case library, downloads, options
+    /// The hero and the installed games, most recently played first.
+    case home
+    /// Every game in a grid, with filters.
+    case library
+    case downloads, options
 
     /// Tabs that work today; Downloads is shown greyed.
-    static let available: [HomeTab] = [.library, .options]
+    static let available: [HomeTab] = [.home, .library, .options]
 }
 
 private enum HomeFocus: Hashable {
@@ -26,6 +30,8 @@ private enum HomeFocus: Hashable {
     case option(Int)
     case refresh
     case result(Int)
+    /// In the Library tab's grid, which handles the controller itself.
+    case grid
 
     var isTopBar: Bool { self == .host || self == .bigPicture || self == .desktop }
 }
@@ -45,7 +51,7 @@ struct LibraryView: View {
     @EnvironmentObject private var artwork: ArtworkStore
     @Environment(\.launcher) private var launcher
 
-    @SwiftUI.State private var tab: HomeTab = .library
+    @SwiftUI.State private var tab: HomeTab = .home
     @SwiftUI.State private var focus: HomeFocus = .featured
     @SwiftUI.State private var searchOpen = false
     /// The game shown in the hero: the last cover picked, else the featured one.
@@ -59,7 +65,13 @@ struct LibraryView: View {
 
     /// Games of the selected PC, without the Desktop and Big Picture entries
     /// that the top bar launches.
-    private var shelf: [TemporaryApp] { store.games.filter { !store.isModeApp($0) } }
+    /// Installed games, most recently played first (then by name).
+    private var shelf: [TemporaryApp] {
+        store.games.filter { !store.isModeApp($0) }.enumerated().sorted { a, b in
+            let pa = store.lastPlayed(a.element), pb = store.lastPlayed(b.element)
+            return pa != pb ? pa > pb : a.offset < b.offset
+        }.map(\.element)
+    }
 
     private var featured: TemporaryApp? { shelf.first { store.isRunning($0) } ?? shelf.first }
 
@@ -68,14 +80,18 @@ struct LibraryView: View {
     private var pcName: String { store.selectedHost?.name ?? "le PC" }
 
     private var ambientGame: TemporaryApp? {
-        tab == .library ? heroGame : nil
+        tab == .home ? heroGame : nil
     }
 
     var body: some View {
         ZStack {
             Backdrop(image: store.backdrop(for: ambientGame, artwork: artwork))
             switch tab {
-            case .library: libraryTab
+            case .home: homeTab
+            case .library:
+                GamesView(initialFilter: .all, embedded: true,
+                          hasFocus: focus == .grid && !searchOpen,
+                          onExitTop: { focus = .host })
             case .options: optionsTab
             case .downloads: EmptyView()
             }
@@ -99,9 +115,10 @@ struct LibraryView: View {
         .onAppear {
             focus = defaultFocus(for: tab)
             #if DEBUG
-            // Review aids: -MoonshineTab options, -MoonshineSearch, -MoonshineLaunch, -MoonshineSwitch.
+            // Review aids: -MoonshineTab options|library, -MoonshineSearch, -MoonshineLaunch, -MoonshineSwitch.
             let args = ProcessInfo.processInfo.arguments
             if let i = args.firstIndex(of: "-MoonshineTab"), i + 1 < args.count, args[i + 1] == "options" { select(.options) }
+            if let i = args.firstIndex(of: "-MoonshineTab"), i + 1 < args.count, args[i + 1] == "library" { select(.library) }
             if args.contains("-MoonshineSearch") { openSearch() }
             if args.contains("-MoonshineLaunch") {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 3) { store.launching = heroGame }
@@ -216,7 +233,7 @@ struct LibraryView: View {
 
     // MARK: Library tab
 
-    private var libraryTab: some View {
+    private var homeTab: some View {
         GeometryReader { geo in
             let heroHeight = compactHeight ? geo.size.height + geo.safeAreaInsets.top
                                            : min(max(geo.size.height * 0.62, 420), 640)
@@ -246,7 +263,7 @@ struct LibraryView: View {
                             Group {
                             SectionHeader(title: "Installés", detail: "\(shelf.count) jeux",
                                           focused: focus == .installedHeader) {
-                                router.push(.games(filter: .installed))
+                                select(.library)
                             }
                             .padding(.top, 10)
                             .id("installedHeader")
@@ -266,13 +283,6 @@ struct LibraryView: View {
                             }
                             .scrollIndicators(.hidden)
 
-                            SectionHeader(title: "À installer", detail: "Bientôt")
-                                .padding(.top, 22)
-                                .comingSoon()
-                            InstallPlaceholder(pcName: pcName)
-                                .padding(.horizontal, 20)
-                                .padding(.vertical, 12)
-                                .comingSoon()
                             }
                             .padding(.leading, geo.safeAreaInsets.leading)
                             .padding(.trailing, geo.safeAreaInsets.trailing)
@@ -554,8 +564,9 @@ struct LibraryView: View {
                 .glass(Capsule(), tint: 0.12, border: 0.24)
                 circleButton(symbol: "xmark", label: "Fermer la recherche", action: closeSearch)
             } else {
-                HStack(spacing: 0) {
-                    tabButton(.library, title: "Bibliothèque", symbol: "square.grid.2x2")
+                HStack(spacing: 2) {
+                    tabButton(.home, title: "Accueil", symbol: "house", selectedSymbol: "house.fill")
+                    tabButton(.library, title: "Bibliothèque", symbol: "square.grid.2x2", selectedSymbol: "square.grid.2x2.fill")
                     tabButton(.downloads, title: "Téléchargements", symbol: "arrow.down.to.line")
                         .comingSoon()
                     tabButton(.options, title: "Options", symbol: "slider.horizontal.3")
@@ -569,19 +580,19 @@ struct LibraryView: View {
         .shadow(color: .black.opacity(0.4), radius: 17, y: 14)
     }
 
-    private func tabButton(_ id: HomeTab, title: String, symbol: String) -> some View {
+    private func tabButton(_ id: HomeTab, title: String, symbol: String, selectedSymbol: String? = nil) -> some View {
         let selected = tab == id
         return Button { select(id) } label: {
-            VStack(spacing: 3) {
-                Image(systemName: symbol).font(.system(size: 19, weight: .medium))
-                Text(title).font(.system(size: 10.5, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.75)
-            }
-            .foregroundStyle(selected ? Theme.text : Color.white.opacity(0.72))
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Capsule().fill(selected ? Color.white.opacity(0.22) : .clear))
-            .contentShape(Capsule())
+            Image(systemName: selected ? (selectedSymbol ?? symbol) : symbol)
+                .font(.system(size: 20, weight: .medium))
+                .foregroundStyle(selected ? Theme.text : Color.white.opacity(0.72))
+                .frame(width: 60)
+                .frame(maxHeight: .infinity)
+                .background(Capsule().fill(selected ? Color.white.opacity(0.22) : .clear))
+                .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(title)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
@@ -608,7 +619,8 @@ struct LibraryView: View {
 
     private func defaultFocus(for tab: HomeTab) -> HomeFocus {
         switch tab {
-        case .library: return shelf.isEmpty ? .empty : .featured
+        case .home: return shelf.isEmpty ? .empty : .featured
+        case .library: return .grid
         case .options: return focusableOptions.first.map { .option($0) } ?? .refresh
         case .downloads: return .host
         }
@@ -635,7 +647,8 @@ struct LibraryView: View {
         if searchOpen { handleSearch(button); return }
         if focus.isTopBar { handleTopBar(button); return }
         switch tab {
-        case .library: handleLibrary(button)
+        case .home: handleHome(button)
+        case .library: if button == .b { select(.home) }
         case .options: handleOptions(button)
         case .downloads: break
         }
@@ -658,7 +671,7 @@ struct LibraryView: View {
         }
     }
 
-    private func handleLibrary(_ button: PadButton) {
+    private func handleHome(_ button: PadButton) {
         switch focus {
         case .empty:
             if button == .up { focus = .host }
@@ -674,7 +687,7 @@ struct LibraryView: View {
             switch button {
             case .up: focus = .featured
             case .down: if !shelf.isEmpty { focus = .game(0) }
-            case .a: router.push(.games(filter: .installed))
+            case .a: select(.library)
             default: break
             }
         case .game(let i):
@@ -687,7 +700,7 @@ struct LibraryView: View {
             default: break
             }
         default:
-            focus = defaultFocus(for: .library)
+            focus = defaultFocus(for: .home)
         }
     }
 
@@ -972,39 +985,6 @@ struct ShelfCover: View {
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(app.name ?? ""), \(label)")
         .accessibilityAddTraits(.isButton)
-    }
-}
-
-/// The greyed "À installer" card: installing a game needs a companion on
-/// the PC, which does not exist yet.
-struct InstallPlaceholder: View {
-    let pcName: String
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
-        ZStack(alignment: .bottomLeading) {
-            LinearGradient(colors: [Color(red: 0.16, green: 0.2, blue: 0.3), Color(red: 0.05, green: 0.06, blue: 0.1)],
-                           startPoint: .topTrailing, endPoint: .bottomLeading)
-            VStack(alignment: .leading, spacing: 3) {
-                Text("INSTALLER UN JEU").font(.system(size: 17, weight: .heavy))
-                Text("Bientôt : installe tes jeux sur \(pcName) depuis l'app")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(Color.white.opacity(0.78))
-                    .lineLimit(2)
-            }
-            .padding(.leading, 12)
-            .padding(.bottom, 11)
-            .padding(.trailing, 64)
-            Image(systemName: "arrow.down.to.line")
-                .font(.system(size: 17, weight: .bold))
-                .frame(width: 44, height: 44)
-                .glass(Circle(), tint: 0.16, border: 0.3)
-                .padding(10)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-        }
-        .foregroundStyle(Theme.text)
-        .frame(width: 230, height: 130)
-        .clipShape(shape)
-        .overlay(shape.strokeBorder(Color.white.opacity(0.14)))
     }
 }
 

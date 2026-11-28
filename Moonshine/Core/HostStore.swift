@@ -337,6 +337,7 @@ final class HostStore: NSObject, ObservableObject {
 
     func markPlayed(_ app: TemporaryApp) {
         defaults.set(Date().timeIntervalSince1970, forKey: "ms.played.\(app.host?.uuid ?? "").\(app.id ?? "")")
+        objectWillChange.send()   // the home sorts by last played
     }
 
     func boxArt(for app: TemporaryApp) -> UIImage? {
