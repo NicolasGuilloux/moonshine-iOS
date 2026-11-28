@@ -75,7 +75,7 @@ def main():
     source = {
         "name": "Moonshine",
         "identifier": SOURCE_IDENTIFIER,
-        "subtitle": "Moonlight, pensé pour la manette.",
+        "subtitle": "Le streaming de jeux, pensé pour la manette.",
         "description": "Source officielle de Moonshine, un fork de Moonlight iOS avec une bibliothèque de jeux pilotable entièrement à la manette.",
         "iconURL": icon_url,
         "website": repo_url,

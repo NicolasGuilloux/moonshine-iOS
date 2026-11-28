@@ -54,7 +54,7 @@ jobs:
             if [[ -n "$last" ]]; then
               version="${last#v}"
             else
-              version=$(grep -m1 'MARKETING_VERSION' Moonlight.xcodeproj/project.pbxproj | sed -E 's/.*= ([^;]+);/\1/')
+              version=$(grep -m1 'MARKETING_VERSION' Moonshine.xcodeproj/project.pbxproj | sed -E 's/.*= ([^;]+);/\1/')
             fi
             tag="build-$GITHUB_RUN_NUMBER"
             [[ "$GITHUB_REF" == "refs/heads/main" ]] && publish=true || publish=false
@@ -83,7 +83,7 @@ jobs:
       # user's own Apple ID on install.
       - name: Archive (unsigned)
         run: |
-          xcodebuild -project Moonlight.xcodeproj -scheme Moonlight \
+          xcodebuild -project Moonshine.xcodeproj -scheme Moonshine \
             -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
             -archivePath "$RUNNER_TEMP/Moonshine.xcarchive" archive \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
