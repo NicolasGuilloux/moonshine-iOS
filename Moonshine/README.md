@@ -54,6 +54,15 @@ Without it, Moonshine works as before, with Sunshine's apps only.
   PC (`sunlight pair approve <PIN>` or the web UI). The token goes to the
   Keychain and the certificate fingerprint is pinned; a `401` deletes the
   token and the PC goes back to "à appairer".
+- **Sunshine's pairing.** When Sunlight lists `sunshine_pairing` and
+  serves the very certificate Moonlight pinned when it paired with that
+  Sunshine host, Moonshine needs no PIN: it pins that certificate, answers
+  the TLS client-certificate request with Moonlight's own identity
+  (`client.p12`, read off the main thread) and sends no token; `GET /v1/me`
+  confirms it ("Connecté via l'appairage Sunshine"). Otherwise, or when
+  Sunshine does not know this device (`401`), a stored token, then the
+  PIN. Unpaired later in Sunshine: back to "à appairer". Forgetting such a
+  companion only stops using it here: unpairing is done in Sunshine.
 - **Launching.** A game that is not a Sunshine app is queued with
   `POST .../launch`, then Moonshine streams the Sunshine app Sunlight
   names (`Sunlight` by default). A game that is also a Sunshine app is
@@ -63,7 +72,9 @@ Without it, Moonshine works as before, with Sunshine's apps only.
   them in `features`, and actions a provider cannot do (pause, update for
   Steam) stay greyed.
 
-Tests of the client: `cd Moonshine && swift test`.
+Tests of the client: `cd Moonshine && swift test` (the Sunshine-pairing
+tests start a fake TLS server with `/usr/bin/openssl` and `python3`, and
+skip without them).
 
 ## Demo mode
 

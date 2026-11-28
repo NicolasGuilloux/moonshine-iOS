@@ -28,6 +28,8 @@ struct CompanionRecord: Codable, Equatable {
     /// The generic Sunshine app that starts queued games.
     var sunshineApp: String?
     var version: String?
+    /// How the last connection was authenticated.
+    var auth: SunlightAuthMode?
 }
 
 enum CompanionStatus: Equatable {
@@ -63,6 +65,12 @@ final class CompanionStore: ObservableObject {
     /// Operations sent and not answered yet, to show a spinner.
     @Published private(set) var busy: Set<SunlightGameKey> = []
     @Published private(set) var isLoading = false
+    /// How the current connection is authenticated: Sunshine's pairing, or
+    /// the token of a PIN pairing.
+    @Published private(set) var authMode: SunlightAuthMode?
+    /// Companions forgotten while Sunshine's pairing let them in, by server
+    /// id: not used again through Sunshine until asked.
+    @Published private(set) var sunshineOptOut: Set<String> = []
 
     unowned let store: HostStore
     private let defaults = UserDefaults.standard
@@ -76,6 +84,14 @@ final class CompanionStore: ObservableObject {
     private var pairingClient: SunlightClient?
     private var pairingFeatures: Set<String> = []
     private var refreshWork: DispatchWorkItem?
+    /// The modes of the current connection, best first.
+    private var authModes: [SunlightAuthMode] = []
+    /// The connection being set up; a newer one supersedes it.
+    private var connectAttempt = UUID()
+    /// Moonlight's client identity, read once and off the main thread.
+    private var identityTask: Task<SunlightClientIdentity?, Never>?
+    /// An address was just typed: show a PIN if Sunshine's pairing fails.
+    private var pinIfUnpaired: String?
     private var cancellables = Set<AnyCancellable>()
     private var started = false
     private var itemIndex: [String: Int] = [:]
@@ -86,6 +102,7 @@ final class CompanionStore: ObservableObject {
            let saved = try? JSONDecoder().decode([String: CompanionRecord].self, from: data) {
             records = saved
         }
+        sunshineOptOut = Set(defaults.stringArray(forKey: "ms.sunlight.sunshineOptOut") ?? [])
     }
 
     // MARK: Lifecycle
@@ -161,6 +178,8 @@ final class CompanionStore: ObservableObject {
         system = nil
         libraries = nil
         info = nil
+        authMode = nil
+        authModes = []
         capabilities = [:]
         providerNames = [:]
         cancelPairing()
@@ -170,6 +189,7 @@ final class CompanionStore: ObservableObject {
     }
 
     private func disconnect() {
+        connectAttempt = UUID()
         stream?.stop()
         stream = nil
         client = nil
@@ -246,41 +266,138 @@ final class CompanionStore: ObservableObject {
 
     // MARK: Connection
 
-    /// Connects to the selected PC's companion when it is paired.
+    /// Connects to the selected PC's companion: through Sunshine's pairing
+    /// when Sunlight serves Sunshine's certificate ("sunshine_pairing"),
+    /// else with the token of a PIN pairing. Without either: unpaired.
     func connect() {
         guard let hostID, let record = records[hostID] else {
             status = .none
             return
         }
-        guard record.paired, let token = Keychain.token(for: record.serverID) else {
+        let token = record.paired ? Keychain.token(for: record.serverID) : nil
+        if record.paired, token == nil { update(hostID) { $0.paired = false } }
+        let sunshineCertificate = sunshineOptOut.contains(record.serverID) ? nil : self.sunshineCertificate(for: hostID)
+        guard token != nil || sunshineCertificate != nil else {
             status = .unpaired
-            if record.paired { update(hostID) { $0.paired = false } }
             return
         }
         if connectedHostID == hostID, client != nil, stream != nil, status == .connected { return }
         disconnect()
-        let client = SunlightClient(endpoint: record.endpoint, fingerprint: record.fingerprint, token: token)
-        self.client = client
         connectedHostID = hostID
+        let attempt = connectAttempt
         if status != .connected { status = .connecting }
         Task { @MainActor in
             do {
-                let info = try await client.info()
-                guard self.client === client else { return }
-                if info.paired == false { throw SunlightError.unauthorized }
-                if let fp = normalizedFingerprint(info.fingerprint), let pinned = record.fingerprint, fp != pinned {
-                    throw SunlightError.pinMismatch
+                let identity = sunshineCertificate != nil ? await self.clientIdentity() : nil
+                // Which certificate the port serves and what the server
+                // offers. Nothing secret is sent before the check below.
+                let probe = SunlightClient(endpoint: record.endpoint, fingerprint: nil, token: nil)
+                let info = try await probe.info()
+                guard self.connectAttempt == attempt else { return }
+                guard let trusted = SunlightAuth.trustedFingerprint(observed: probe.observedFingerprint, pinned: record.fingerprint,
+                                                                     sunshineCertificate: sunshineCertificate),
+                      normalizedFingerprint(info.fingerprint) == trusted else { throw SunlightError.pinMismatch }
+                let modes = SunlightAuth.modes(info: info, sunshineCertificate: sunshineCertificate,
+                                               hasClientIdentity: identity != nil, hasToken: token != nil)
+                self.authModes = modes
+                var mode = modes.first
+                while let current = mode {
+                    let client = SunlightClient(endpoint: record.endpoint, fingerprint: trusted,
+                                                token: current == .token ? token : nil,
+                                                identity: current == .sunshine ? identity : nil)
+                    do {
+                        switch current {
+                        case .sunshine:
+                            // 401: this device is not paired in that Sunshine.
+                            guard SunlightAuth.confirms(try await client.me(), .sunshine) else { throw SunlightError.unauthorized }
+                        case .token:
+                            if try await client.info().paired == false { throw SunlightError.unauthorized }
+                        }
+                    } catch SunlightError.unauthorized {
+                        guard self.connectAttempt == attempt else { return }
+                        switch SunlightAuth.afterUnauthorized(current, modes: modes) {
+                        case .retry(let next):
+                            mode = next
+                        case .unpaired(let deleteToken, _):
+                            if deleteToken {
+                                Keychain.deleteToken(for: record.serverID)
+                                self.update(hostID) { $0.paired = false }
+                                self.store.show("Sunlight ne reconnaît plus cet appareil : appaire-le de nouveau.", error: true)
+                            }
+                            mode = nil
+                        }
+                        continue
+                    }
+                    guard self.connectAttempt == attempt else { return }
+                    self.connected(client, info: info, mode: current, hostID: hostID, fingerprint: trusted)
+                    return
                 }
-                self.info = info
-                self.update(hostID) { $0.version = info.version; $0.name = info.name }
-                self.status = .connected
-                self.openEvents(client)
-                await self.reload(client)
+                // No way in: a PIN it is.
+                self.connectedHostID = nil
+                self.authMode = nil
+                self.update(hostID) { $0.auth = nil }
+                self.status = .unpaired
+                if self.pinIfUnpaired == hostID {
+                    self.pinIfUnpaired = nil
+                    self.startPairing()
+                }
             } catch {
-                guard self.client === client else { return }
+                guard self.connectAttempt == attempt else { return }
+                if token == nil, (error as? SunlightError) != .pinMismatch {
+                    // Only Sunshine's pairing was possible: as before this
+                    // feature, an unpaired companion just waits for a PIN.
+                    self.connectedHostID = nil
+                    self.status = .unpaired
+                    return
+                }
                 self.failed(error, hostID: hostID)
             }
         }
+    }
+
+    private func connected(_ client: SunlightClient, info: SunlightInfo, mode: SunlightAuthMode,
+                           hostID: String, fingerprint: String) {
+        pinIfUnpaired = nil
+        let viaSunshineBefore = records[hostID]?.auth == .sunshine
+        self.client = client
+        connectedHostID = hostID
+        self.info = info
+        authMode = mode
+        update(hostID) {
+            $0.version = info.version
+            $0.name = info.name
+            $0.fingerprint = fingerprint
+            $0.auth = mode
+        }
+        status = .connected
+        if mode == .sunshine, !viaSunshineBefore { store.show("Connecté via l'appairage Sunshine") }
+        openEvents(client)
+        Task { @MainActor in await self.reload(client) }
+    }
+
+    /// The certificate Moonlight pinned when it paired with this Sunshine
+    /// host (DER), if it did.
+    func sunshineCertificate(for hostID: String) -> Data? {
+        guard let host = store.hosts.first(where: { $0.uuid == hostID }), host.pairState == .paired,
+              let der = host.serverCert, !der.isEmpty else { return nil }
+        return der
+    }
+
+    /// Moonlight's client identity (Documents/client.p12), decoded off the
+    /// main thread: the keychain machinery must never block it.
+    private func clientIdentity() async -> SunlightClientIdentity? {
+        if identityTask == nil {
+            identityTask = Task.detached(priority: .userInitiated) {
+                guard let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?
+                        .appendingPathComponent("client.p12"),
+                      let p12 = try? Data(contentsOf: url) else { return nil }
+                return SunlightClientIdentity.load(p12: p12)
+            }
+        }
+        let identity = await identityTask?.value
+        // Moonlight makes its identity on first use: look again next time.
+        if identity == nil { identityTask = nil }
+        return identity
     }
 
     private func openEvents(_ client: SunlightClient) {
@@ -307,15 +424,30 @@ final class CompanionStore: ObservableObject {
         let error = error as? SunlightError ?? .transport(error.localizedDescription)
         switch error {
         case .unauthorized:
-            // Revoked from the PC (or the PC lost its state): pair again.
-            if let serverID = records[hostID]?.serverID { Keychain.deleteToken(for: serverID) }
-            update(hostID) { $0.paired = false }
-            disconnect()
-            games = []
-            downloads = [:]
-            rebuildItems()
-            status = .unpaired
-            store.show("Sunlight ne reconnaît plus cet appareil : appaire-le de nouveau.", error: true)
+            switch SunlightAuth.afterUnauthorized(authMode ?? .token, modes: authModes) {
+            case .retry:
+                // Unpaired in Sunshine, but a token from a PIN pairing is
+                // left: connect() tries Sunshine, gets its 401, then the token.
+                disconnect()
+                connect()
+            case .unpaired(let deleteToken, let sunshineRefused):
+                // Revoked from the PC, unpaired in Sunshine, or the PC lost
+                // its state: pair again.
+                if deleteToken, let serverID = records[hostID]?.serverID { Keychain.deleteToken(for: serverID) }
+                update(hostID) {
+                    if deleteToken { $0.paired = false }
+                    $0.auth = nil
+                }
+                disconnect()
+                authMode = nil
+                games = []
+                downloads = [:]
+                rebuildItems()
+                status = .unpaired
+                store.show(sunshineRefused
+                           ? "Cet appareil n'est plus appairé dans Sunshine : appaire Sunlight avec un code."
+                           : "Sunlight ne reconnaît plus cet appareil : appaire-le de nouveau.", error: true)
+            }
         case .pinMismatch:
             disconnect()
             status = .unreachable(error.errorDescription ?? "")
@@ -825,7 +957,17 @@ final class CompanionStore: ObservableObject {
                 self.save()
                 self.status = .unpaired
                 completion(nil)
-                if self.hostID == hostID { self.startPairing() }
+                guard self.hostID == hostID else { return }
+                // Typed by hand: an explicit choice, Sunshine's pairing too.
+                if SunlightAuth.servesSunshineCertificate(info: info, sunshineCertificate: self.sunshineCertificate(for: hostID)) {
+                    if self.sunshineOptOut.remove(info.id) != nil {
+                        self.defaults.set(Array(self.sunshineOptOut), forKey: "ms.sunlight.sunshineOptOut")
+                    }
+                    self.pinIfUnpaired = hostID
+                    self.connect()
+                } else {
+                    self.startPairing()
+                }
             } catch {
                 completion((error as? LocalizedError)?.errorDescription ?? "Sunlight introuvable à cette adresse.")
             }
@@ -856,13 +998,44 @@ final class CompanionStore: ObservableObject {
     /// Unpairs: revokes the token on the PC when the server can, forgets it.
     func forget() {
         guard let hostID, let record = records[hostID] else { return }
-        if let client, supports("unpair") {
-            Task { try? await client.unpair() }
+        let action = SunlightAuth.forgetAction(mode: authMode ?? record.auth,
+                                               hasToken: Keychain.token(for: record.serverID) != nil,
+                                               supportsUnpair: supports("unpair"))
+        switch action {
+        case .revokeToken:
+            if let client { Task { try? await client.unpair() } }
+        case .localOnly(let sunshine):
+            // Sunshine's pairing lets this device in: DELETE /v1/pair would
+            // answer 409 sunshine_paired. Stop using it here, and do not
+            // let discovery bring it back through Sunshine.
+            if sunshine {
+                sunshineOptOut.insert(record.serverID)
+                defaults.set(Array(sunshineOptOut), forKey: "ms.sunlight.sunshineOptOut")
+            }
         }
         Keychain.deleteToken(for: record.serverID)
         records[hostID] = nil
         save()
         selectedHostChanged()
-        store.show("Sunlight oublié pour ce PC")
+        if action == .localOnly(sunshine: true) {
+            store.show("Sunlight n'est plus utilisé ici. Cet appareil reste appairé dans Sunshine : retire-le dans Sunshine pour lui couper l'accès.")
+        } else {
+            store.show("Sunlight oublié pour ce PC")
+        }
+    }
+
+    /// The selected PC's companion was forgotten while Sunshine's pairing
+    /// let it in: it can be used through it again.
+    var canUseSunshinePairing: Bool {
+        guard let hostID, let record = records[hostID] else { return false }
+        return sunshineOptOut.contains(record.serverID) && sunshineCertificate(for: hostID) != nil
+    }
+
+    func useSunshinePairing() {
+        guard let hostID, let record = records[hostID] else { return }
+        sunshineOptOut.remove(record.serverID)
+        defaults.set(Array(sunshineOptOut), forKey: "ms.sunlight.sunshineOptOut")
+        disconnect()
+        connect()
     }
 }

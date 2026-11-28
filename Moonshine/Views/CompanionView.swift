@@ -9,7 +9,7 @@
 import SwiftUI
 
 private enum CompanionAction: Hashable {
-    case pair, cancelPairing, retry, refresh, address, connectAddress, forget
+    case pair, useSunshine, cancelPairing, retry, refresh, address, connectAddress, forget
 }
 
 struct CompanionView: View {
@@ -42,7 +42,9 @@ struct CompanionView: View {
         }
         switch companion.status {
         case .none: break
-        case .unpaired: if !list.contains(.pair) { list.append(.pair) }
+        case .unpaired:
+            if companion.canUseSunshinePairing { list.append(.useSunshine) }
+            if !list.contains(.pair) { list.append(.pair) }
         case .connecting: break
         case .connected: list.append(.refresh)
         case .unreachable: list.append(.retry)
@@ -157,7 +159,9 @@ struct CompanionView: View {
             var parts = ["\(installed) installés sur \(companion.games.count) jeux"]
             if let version = companion.info?.version { parts.append(version.first?.isNumber == true ? "v\(version)" : version) }
             parts.append(address)
-            return ("checkmark.circle.fill", Theme.online, "Connecté à \(record?.name ?? "Sunlight")", parts.joined(separator: " · "))
+            let title = companion.authMode == .sunshine ? "Connecté via l'appairage Sunshine" : "Connecté à \(record?.name ?? "Sunlight")"
+            if companion.authMode == .sunshine, let name = record?.name { parts.insert(name, at: 0) }
+            return ("checkmark.circle.fill", Theme.online, title, parts.joined(separator: " · "))
         case .unreachable(let message):
             return ("wifi.exclamationmark", Theme.offline, "Sunlight injoignable", "\(message)\n\(address)")
         }
@@ -210,6 +214,9 @@ struct CompanionView: View {
         switch action {
         case .pair:
             MenuRow(symbol: "link.badge.plus", title: "Appairer", subtitle: "Un code s'affiche, à approuver sur le PC", focused: focused)
+        case .useSunshine:
+            MenuRow(symbol: "checkmark.shield", title: "Utiliser l'appairage Sunshine",
+                    subtitle: "Sans code : Sunlight reconnaît ce PC appairé dans Moonlight", focused: focused)
         case .cancelPairing:
             MenuRow(symbol: "xmark", title: "Annuler l'appairage", focused: focused)
         case .retry:
@@ -243,7 +250,10 @@ struct CompanionView: View {
                 .comingSoon(address.trimmingCharacters(in: .whitespaces).isEmpty || connecting)
         case .forget:
             MenuRow(symbol: "trash", title: confirmForget ? "Appuie encore pour oublier" : "Oublier ce Sunlight",
-                    subtitle: "Révoque cet appareil sur le PC quand Sunlight le permet", focused: focused, destructive: true)
+                    subtitle: companion.authMode == .sunshine
+                        ? "Arrête de l'utiliser ici ; l'appairage se retire dans Sunshine"
+                        : "Révoque cet appareil sur le PC quand Sunlight le permet",
+                    focused: focused, destructive: true)
         }
     }
 
@@ -251,6 +261,7 @@ struct CompanionView: View {
         if action != .forget { confirmForget = false }
         switch action {
         case .pair: companion.startPairing()
+        case .useSunshine: companion.useSunshinePairing()
         case .cancelPairing: companion.cancelPairing()
         case .retry: companion.connect()
         case .refresh:
