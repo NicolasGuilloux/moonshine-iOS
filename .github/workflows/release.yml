@@ -66,11 +66,13 @@ jobs:
           cp "$app/Info.plist" "$RUNNER_TEMP/Info.plist"
           ls -lh "$IPA_NAME"
 
+      # archive: false uploads the .ipa itself (not wrapped in a zip); the
+      # artifact is then named after the file.
       - name: Upload IPA artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: Moonshine-${{ steps.version.outputs.version }}-${{ steps.version.outputs.build }}
           path: ${{ env.IPA_NAME }}
+          archive: false
 
       - name: Release notes
         if: github.ref_type == 'tag'
