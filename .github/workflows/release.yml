@@ -1,28 +1,38 @@
 name: Release IPA
 
-# Push a tag like v1.0.0 to build the IPA, publish a GitHub release and update
-# the AltStore / SideStore source. A manual run only builds the IPA artifact.
+# Every push to main builds the IPA, publishes it as a pre-release named
+# build-<run number> and updates the AltStore / SideStore source served by
+# GitHub Pages, so phones get each new build. A v* tag does the same as a
+# regular (latest) release. A manual run on any other branch only uploads the
+# IPA as an artifact.
 on:
   push:
+    branches:
+      - main
     tags:
       - "v*"
   workflow_dispatch:
 
+# One run at a time across refs: each run builds on the source the previous
+# one published.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: release-ipa
   cancel-in-progress: false
-
-permissions:
-  contents: write
 
 env:
   SOURCE_ASSET: altstore-source.json
   IPA_NAME: Moonshine.ipa
+  # Number of builds the AltStore source keeps.
+  MAX_VERSIONS: 30
 
 jobs:
   ipa:
     name: Build IPA
     runs-on: macos-latest
+    permissions:
+      contents: write
+    outputs:
+      publish: ${{ steps.version.outputs.publish }}
 
     steps:
       - name: Checkout
@@ -36,11 +46,26 @@ jobs:
         run: |
           if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
             version="${GITHUB_REF_NAME#v}"
+            tag="$GITHUB_REF_NAME"
+            publish=true
           else
-            version=$(grep -m1 'MARKETING_VERSION' Moonlight.xcodeproj/project.pbxproj | sed -E 's/.*= ([^;]+);/\1/')
+            # Builds carry the last v* tag's version, or the project's one.
+            last=$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)
+            if [[ -n "$last" ]]; then
+              version="${last#v}"
+            else
+              version=$(grep -m1 'MARKETING_VERSION' Moonlight.xcodeproj/project.pbxproj | sed -E 's/.*= ([^;]+);/\1/')
+            fi
+            tag="build-$GITHUB_RUN_NUMBER"
+            [[ "$GITHUB_REF" == "refs/heads/main" ]] && publish=true || publish=false
           fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "build=$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
+          {
+            echo "version=$version"
+            echo "build=$GITHUB_RUN_NUMBER"
+            echo "tag=$tag"
+            echo "publish=$publish"
+          } >> "$GITHUB_OUTPUT"
+          echo "$version ($GITHUB_RUN_NUMBER), tag $tag, publish $publish"
 
       - name: Download iOS platform
         run: xcodebuild -downloadPlatform iOS
@@ -75,39 +100,89 @@ jobs:
           archive: false
 
       - name: Release notes
-        if: github.ref_type == 'tag'
+        if: steps.version.outputs.publish == 'true'
         run: |
-          prev=$(git describe --tags --abbrev=0 --match 'v*' "${GITHUB_REF_NAME}^" 2>/dev/null || true)
-          range="${prev:+$prev..}$GITHUB_REF_NAME"
-          git log --no-merges --pretty='- %s' "$range" | head -30 > "$RUNNER_TEMP/notes.md"
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            prev=$(git describe --tags --abbrev=0 --match 'v*' "${GITHUB_REF_NAME}^" 2>/dev/null || true)
+          else
+            prev=$(git describe --tags --abbrev=0 --match 'build-*' HEAD 2>/dev/null || true)
+          fi
+          git log --no-merges --pretty='- %s' "${prev:+$prev..}HEAD" | head -30 > "$RUNNER_TEMP/notes.md"
+          [[ -s "$RUNNER_TEMP/notes.md" ]] || git log -1 --pretty='- %s' > "$RUNNER_TEMP/notes.md"
           cat "$RUNNER_TEMP/notes.md"
 
+      # The newest release (pre-releases included) carries the current source:
+      # start from it so earlier builds stay installable.
       - name: Fetch previous AltStore source
-        if: github.ref_type == 'tag'
+        if: steps.version.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          curl -fsSL -o "$RUNNER_TEMP/previous.json" \
-            "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/$SOURCE_ASSET" \
-            || echo "No previous source, starting fresh."
+          last=$(gh release list -L 1 --exclude-drafts --json tagName --jq '.[0].tagName // empty')
+          if [[ -n "$last" ]] && gh release download "$last" -p "$SOURCE_ASSET" -O "$RUNNER_TEMP/previous.json"; then
+            echo "Previous source from $last."
+          else
+            echo "No previous source, starting fresh."
+          fi
 
       - name: Generate AltStore source
-        if: github.ref_type == 'tag'
+        if: steps.version.outputs.publish == 'true'
         run: |
           python3 .github/scripts/altstore_source.py \
             --info-plist "$RUNNER_TEMP/Info.plist" \
             --ipa "$IPA_NAME" \
-            --download-url "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/$IPA_NAME" \
+            --download-url "https://github.com/$GITHUB_REPOSITORY/releases/download/${{ steps.version.outputs.tag }}/$IPA_NAME" \
             --repo "$GITHUB_REPOSITORY" \
             --notes "$RUNNER_TEMP/notes.md" \
             --previous "$RUNNER_TEMP/previous.json" \
+            --max-versions "$MAX_VERSIONS" \
             --output "$SOURCE_ASSET"
           cat "$SOURCE_ASSET"
 
       - name: Publish release
-        if: github.ref_type == 'tag'
+        if: steps.version.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          VERSION: ${{ steps.version.outputs.version }}
+          BUILD: ${{ steps.version.outputs.build }}
         run: |
-          gh release create "$GITHUB_REF_NAME" "$IPA_NAME" "$SOURCE_ASSET" \
-            --title "Moonshine $GITHUB_REF_NAME" \
-            --notes-file "$RUNNER_TEMP/notes.md" \
-            --latest
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" "$IPA_NAME" "$SOURCE_ASSET" --clobber
+          elif [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            gh release create "$TAG" "$IPA_NAME" "$SOURCE_ASSET" \
+              --title "Moonshine $TAG" --notes-file "$RUNNER_TEMP/notes.md" --latest
+          else
+            gh release create "$TAG" "$IPA_NAME" "$SOURCE_ASSET" \
+              --target "$GITHUB_SHA" --title "Moonshine $VERSION (build $BUILD)" \
+              --notes-file "$RUNNER_TEMP/notes.md" --prerelease --latest=false
+          fi
+
+      - name: Stage AltStore page
+        if: steps.version.outputs.publish == 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/site"
+          cp .github/pages/index.html "$SOURCE_ASSET" "$RUNNER_TEMP/site/"
+
+      - name: Upload AltStore page
+        if: steps.version.outputs.publish == 'true'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: ${{ runner.temp }}/site
+
+  pages:
+    name: Deploy AltStore source
+    needs: ipa
+    if: needs.ipa.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5

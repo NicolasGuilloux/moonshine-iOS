@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Moonshine – Source AltStore</title>
+  <meta name="description" content="Installez Moonshine et ses dernières versions avec AltStore ou SideStore.">
+  <link rel="icon" href="https://raw.githubusercontent.com/NicolasGuilloux/moonshine-iOS/HEAD/Limelight/Images.xcassets/AppIcon.appiconset/1024x%20icon.png">
+  <style>
+    :root {
+      --bg: #f6f5fb;
+      --card: #ffffff;
+      --text: #17161c;
+      --muted: #6b6878;
+      --line: #e6e3ef;
+      --tint: #7b61ff;
+      --tint-text: #ffffff;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0f0e14;
+        --card: #1a1922;
+        --text: #f2f1f7;
+        --muted: #9a97a8;
+        --line: #2b2936;
+        --tint: #8f7aff;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    main { max-width: 560px; margin: 0 auto; padding: 40px 16px 64px; }
+    header { display: flex; gap: 16px; align-items: center; margin-bottom: 24px; }
+    header img { width: 72px; height: 72px; border-radius: 16px; flex: none; }
+    h1 { margin: 0; font-size: 28px; line-height: 1.2; }
+    header p { margin: 4px 0 0; color: var(--muted); }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 20px;
+      margin-bottom: 16px;
+    }
+    h2 { margin: 0 0 12px; font-size: 17px; }
+    .buttons { display: grid; gap: 10px; }
+    .button {
+      display: block;
+      text-align: center;
+      padding: 14px;
+      border-radius: 12px;
+      font-weight: 600;
+      text-decoration: none;
+      background: var(--tint);
+      color: var(--tint-text);
+    }
+    .button.secondary { background: transparent; color: var(--tint); border: 1.5px solid var(--tint); }
+    .url { display: flex; gap: 8px; margin-top: 14px; }
+    .url input {
+      flex: 1;
+      min-width: 0;
+      padding: 10px 12px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--bg);
+      color: var(--text);
+      font: 13px ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .url button {
+      padding: 0 14px;
+      border: 0;
+      border-radius: 10px;
+      background: var(--line);
+      color: var(--text);
+      font: inherit;
+      font-weight: 600;
+    }
+    .hint { color: var(--muted); font-size: 14px; margin: 12px 0 0; }
+    ol.versions { list-style: none; margin: 0; padding: 0; }
+    .versions li { padding: 12px 0; border-top: 1px solid var(--line); }
+    .versions li:first-child { border-top: 0; padding-top: 0; }
+    .versions .head { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+    .versions .meta { color: var(--muted); font-size: 13px; white-space: nowrap; }
+    .versions .notes { margin: 4px 0 0; color: var(--muted); font-size: 14px; white-space: pre-line; }
+    .versions a { color: var(--tint); font-weight: 600; text-decoration: none; }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <img src="https://raw.githubusercontent.com/NicolasGuilloux/moonshine-iOS/HEAD/Limelight/Images.xcassets/AppIcon.appiconset/1024x%20icon.png" alt="">
+      <div>
+        <h1>Moonshine</h1>
+        <p>Moonlight, pensé pour la manette.</p>
+      </div>
+    </header>
+
+    <section class="card">
+      <h2>Ajouter la source</h2>
+      <div class="buttons">
+        <a class="button" id="altstore" href="#">Ajouter à AltStore</a>
+        <a class="button secondary" id="sidestore" href="#">Ajouter à SideStore</a>
+      </div>
+      <div class="url">
+        <input id="source-url" readonly aria-label="Adresse de la source">
+        <button id="copy" type="button">Copier</button>
+      </div>
+      <p class="hint">Ouvrez cette page sur l'iPhone ou l'iPad où AltStore ou SideStore est installé. Chaque build de la branche main y apparaît comme une mise à jour.</p>
+    </section>
+
+    <section class="card">
+      <h2>Versions</h2>
+      <ol class="versions" id="versions"><li>Chargement…</li></ol>
+    </section>
+  </main>
+
+  <script>
+    const sourceUrl = new URL("altstore-source.json", location.href).href;
+    const encoded = encodeURIComponent(sourceUrl);
+    document.getElementById("altstore").href = "altstore://source?url=" + encoded;
+    document.getElementById("sidestore").href = "sidestore://source?url=" + encoded;
+    const input = document.getElementById("source-url");
+    input.value = sourceUrl;
+
+    const copy = document.getElementById("copy");
+    copy.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(sourceUrl);
+      } catch (e) {
+        input.select();
+        document.execCommand("copy");
+      }
+      copy.textContent = "Copié";
+      setTimeout(() => { copy.textContent = "Copier"; }, 1500);
+    });
+
+    const list = document.getElementById("versions");
+    const text = (tag, value, cls) => {
+      const el = document.createElement(tag);
+      if (cls) el.className = cls;
+      el.textContent = value;
+      return el;
+    };
+
+    fetch(sourceUrl, { cache: "no-store" })
+      .then((r) => r.json())
+      .then((source) => {
+        const versions = (source.apps && source.apps[0] && source.apps[0].versions) || [];
+        list.replaceChildren();
+        if (!versions.length) list.append(text("li", "Aucune version publiée."));
+        for (const v of versions) {
+          const li = document.createElement("li");
+          const head = text("div", "", "head");
+          head.append(text("strong", `${v.version} (build ${v.buildVersion})`));
+          const date = v.date ? new Date(v.date).toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric" }) : "";
+          const size = v.size ? ` · ${(v.size / 1048576).toFixed(1)} Mo` : "";
+          head.append(text("span", date + size, "meta"));
+          li.append(head);
+          if (v.localizedDescription) li.append(text("p", v.localizedDescription, "notes"));
+          const link = text("a", "Télécharger l'IPA");
+          link.href = v.downloadURL;
+          li.append(link);
+          list.append(li);
+        }
+      })
+      .catch(() => {
+        list.replaceChildren(text("li", "Impossible de charger la source."));
+      });
+  </script>
+</body>
+</html>

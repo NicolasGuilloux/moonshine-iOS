@@ -4,7 +4,7 @@
 The new version is read from the built app's Info.plist so the source always
 matches what the IPA actually contains (AltStore rejects mismatches on
 version, build number and privacy permissions). Versions already published in
-the previous source are kept, newest first.
+the previous source are kept, newest first, up to --max-versions.
 """
 
 import argparse
@@ -35,6 +35,7 @@ def main():
     p.add_argument("--notes", default="", help="file holding the release notes")
     p.add_argument("--previous", help="previously published source JSON")
     p.add_argument("--output", required=True)
+    p.add_argument("--max-versions", type=int, default=30, help="versions kept in the source")
     args = p.parse_args()
 
     with open(args.info_plist, "rb") as f:
@@ -94,7 +95,7 @@ def main():
                 "tintColor": TINT,
                 "category": "entertainment",
                 "screenshots": [],
-                "versions": [version] + old_versions,
+                "versions": ([version] + old_versions)[: args.max_versions],
                 "appPermissions": {"entitlements": [], "privacy": privacy},
             }
         ],
