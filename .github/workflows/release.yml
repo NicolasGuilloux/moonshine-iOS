@@ -68,7 +68,16 @@ jobs:
           echo "$version ($GITHUB_RUN_NUMBER), tag $tag, publish $publish"
 
       - name: Download iOS platform
-        run: xcodebuild -downloadPlatform iOS
+        # The runner's simulator service sometimes fails to start ("Unable
+        # to connect to simulator", exit 70): restart it and try again.
+        run: |
+          for attempt in 1 2 3; do
+            xcodebuild -downloadPlatform iOS && exit 0
+            echo "::warning::Platform download failed (attempt $attempt of 3), retrying"
+            sudo killall -9 com.apple.CoreSimulator.CoreSimulatorService 2>/dev/null || true
+            sleep 20
+          done
+          exit 1
 
       # Unsigned on purpose: AltStore and SideStore re-sign the app with the
       # user's own Apple ID on install.
