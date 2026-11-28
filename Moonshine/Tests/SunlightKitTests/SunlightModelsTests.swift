@@ -156,6 +156,17 @@ final class SunlightModelsTests: XCTestCase {
         XCTAssertEqual(body.error.code, "already_installed")
     }
 
+    func testHTTPErrors() {
+        XCTAssertNil(SunlightError(status: 204, body: Data()))
+        XCTAssertEqual(SunlightError(status: 401, body: Data()), .unauthorized)
+        for code in ["pair_denied", "pair_expired", "pair_not_found"] {
+            let error = SunlightError(status: 404, body: Data(#"{"error": {"code": "\#(code)", "message": "m"}, "extra": 1}"#.utf8))
+            XCTAssertEqual(error, .http(status: 404, code: code, message: "m"))
+            XCTAssertNotEqual(error?.errorDescription, "m", "a French text for \(code)")
+        }
+        XCTAssertEqual(SunlightError(status: 500, body: Data("oops".utf8)), .http(status: 500, code: nil, message: nil))
+    }
+
     func testDates() {
         XCTAssertNil(SunlightJSON.date(from: "0001-01-01T00:00:00Z"))
         XCTAssertNotNil(SunlightJSON.date(from: "2026-11-28T10:00:00+01:00"))

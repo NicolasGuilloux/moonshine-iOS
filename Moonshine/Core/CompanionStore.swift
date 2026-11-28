@@ -71,6 +71,10 @@ final class CompanionStore: ObservableObject {
     private var stream: SunlightEventStream?
     private var connectedHostID: String?
     private var pairingTask: Task<Void, Never>?
+    /// The request being waited for, to withdraw it on cancel.
+    private var pairingID: String?
+    private var pairingClient: SunlightClient?
+    private var pairingFeatures: Set<String> = []
     private var refreshWork: DispatchWorkItem?
     private var cancellables = Set<AnyCancellable>()
     private var started = false
@@ -159,8 +163,7 @@ final class CompanionStore: ObservableObject {
         info = nil
         capabilities = [:]
         providerNames = [:]
-        pairingTask?.cancel()
-        pairing = .idle
+        cancelPairing()
         matchDiscovered()
         connect()
         rebuildItems()
@@ -704,12 +707,18 @@ final class CompanionStore: ObservableObject {
         machine.start(pin: pin)
         pairing = machine.phase
         let client = SunlightClient(endpoint: record.endpoint, fingerprint: record.fingerprint, token: nil)
+        pairingClient = client
+        pairingFeatures = []
+        pairingID = nil
         pairingTask = Task { @MainActor in
             do {
+                // The features say whether the PIN can be withdrawn.
+                let info = try await client.info()
+                guard !Task.isCancelled else { return }
+                self.pairingFeatures = Set(info.features ?? [])
                 // Nothing pinned yet (typed address): pin the certificate
                 // /v1/info vouches for.
                 if record.fingerprint == nil {
-                    let info = try await client.info()
                     guard let fp = normalizedFingerprint(info.fingerprint), fp == client.observedFingerprint else {
                         throw SunlightError.pinMismatch
                     }
@@ -718,7 +727,8 @@ final class CompanionStore: ObservableObject {
                     machine.start(pin: pin)
                 }
                 let answer = try await client.startPairing(name: UIDevice.current.name, pin: pin)
-                guard !Task.isCancelled else { return }
+                self.pairingID = answer.pairID
+                guard !Task.isCancelled else { self.withdrawPairing(); return }
                 machine.started(answer)
                 self.pairing = machine.phase
                 while machine.shouldPoll, !Task.isCancelled {
@@ -732,6 +742,7 @@ final class CompanionStore: ObservableObject {
                     machine.tick()
                     self.pairing = machine.phase
                 }
+                if machine.phase.isFinished { self.pairingID = nil }
                 guard !Task.isCancelled else { return }
                 if case .approved(let token, let fingerprint, _) = machine.phase {
                     self.paired(hostID: hostID, token: token, fingerprint: fingerprint)
@@ -747,7 +758,16 @@ final class CompanionStore: ObservableObject {
     func cancelPairing() {
         pairingTask?.cancel()
         pairingTask = nil
+        if pairing.pin != nil { withdrawPairing() }
         pairing = .idle
+    }
+
+    /// DELETE /v1/pair/{id}, so a PIN the user gave up on leaves the PC's
+    /// pending list at once ("pair_cancel"; it expires anyway otherwise).
+    private func withdrawPairing() {
+        guard let id = pairingID, let client = pairingClient, pairingFeatures.contains("pair_cancel") else { return }
+        pairingID = nil
+        Task { try? await client.cancelPairing(id: id) }
     }
 
     private func paired(hostID: String, token: String, fingerprint: String?) {

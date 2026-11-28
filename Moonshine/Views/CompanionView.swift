@@ -37,7 +37,7 @@ struct CompanionView: View {
         if isPairing { return [.cancelPairing] }
         var list: [CompanionAction] = []
         switch companion.pairing {
-        case .expired, .failed: list.append(.pair)
+        case .expired, .denied, .failed: list.append(.pair)
         default: break
         }
         switch companion.status {
@@ -92,6 +92,8 @@ struct CompanionView: View {
             }
         }
         .onPad(.companion, perform: handle)
+        // Leaving the screen withdraws a PIN still waiting on the PC.
+        .onDisappear { if isPairing { companion.cancelPairing() } }
         .onAppear {
             if let record = companion.record, record.manual { address = record.endpoint.host }
         }
@@ -133,6 +135,8 @@ struct CompanionView: View {
         switch companion.pairing {
         case .expired:
             return ("clock.badge.xmark", Theme.offline, "Le code a expiré", "Il n'a pas été approuvé sur le PC à temps (5 minutes). Recommence.")
+        case .denied:
+            return ("hand.raised.fill", Theme.offline, "Refusé sur le PC", "L'appairage a été refusé sur \(pcName). Recommence si c'était une erreur.")
         case .failed(let message):
             return ("xmark.octagon.fill", Theme.offline, "L'appairage a échoué", message)
         default: break

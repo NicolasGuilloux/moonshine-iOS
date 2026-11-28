@@ -17,7 +17,10 @@ enum SunlightPairingPhase: Equatable {
     /// Waiting for the owner to approve the PIN on the PC.
     case waiting(pin: String, pairID: String, expiresAt: Date?)
     case approved(token: String, fingerprint: String?, clientID: String?)
+    /// Not approved in time (or the token was not fetched in time).
     case expired
+    /// The owner rejected the request on the PC ("pair_denied").
+    case denied
     case failed(String)
 
     var pin: String? {
@@ -29,7 +32,7 @@ enum SunlightPairingPhase: Equatable {
 
     var isFinished: Bool {
         switch self {
-        case .approved, .expired, .failed, .idle: return true
+        case .approved, .expired, .denied, .failed, .idle: return true
         default: return false
         }
     }
@@ -122,9 +125,14 @@ struct SunlightPairingMachine {
             phase = .failed(error.errorDescription ?? "L'appairage a échoué")
         case .waiting:
             switch error {
-            case .http(404, _, _):
-                // Unknown or expired request: it was rejected or timed out.
-                phase = .expired
+            case .http(404, let code, _):
+                // The request is gone; newer servers say why ("pair_denied"
+                // feature), older ones answer "not_found" for every case.
+                switch code {
+                case "pair_denied": phase = .denied
+                case "pair_not_found": phase = .failed(Self.notFoundMessage)
+                default: phase = .expired
+                }
             case .transport:
                 transientFailures += 1
                 if transientFailures > Self.maxTransientFailures {
@@ -137,6 +145,8 @@ struct SunlightPairingMachine {
             break
         }
     }
+
+    static let notFoundMessage = "Le PC ne connaît plus cette demande (Sunlight a peut-être redémarré). Recommence l'appairage."
 
     /// Ends the wait once the request has expired on the server.
     mutating func tick(now: Date = Date()) {

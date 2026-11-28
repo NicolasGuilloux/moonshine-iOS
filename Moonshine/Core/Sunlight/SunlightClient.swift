@@ -80,6 +80,15 @@ enum SunlightError: Error, Equatable, LocalizedError {
         }
     }
 
+    /// The error of a non-2xx answer (`{"error": {"code", "message"}}`),
+    /// nil for a 2xx.
+    init?(status: Int, body: Data) {
+        if (200..<300).contains(status) { return nil }
+        if status == 401 { self = .unauthorized; return }
+        let detail = try? SunlightJSON.decoder().decode(SunlightErrorBody.self, from: body).error
+        self = .http(status: status, code: detail?.code, message: detail?.message)
+    }
+
     var errorDescription: String? {
         switch self {
         case .unauthorized: return "Sunlight a refusé l'appareil : appaire-le de nouveau."
@@ -92,6 +101,9 @@ enum SunlightError: Error, Equatable, LocalizedError {
             case "not_supported": return "Ce jeu ne le permet pas."
             case "not_running": return "Ce jeu ne tourne pas."
             case "not_downloading": return "Aucun téléchargement en cours pour ce jeu."
+            case "pair_denied": return "L'appairage a été refusé sur le PC."
+            case "pair_expired": return "Le code a expiré. Recommence l'appairage."
+            case "pair_not_found": return "Le PC ne connaît plus cette demande d'appairage."
             case "too_many_requests": return "Trop de demandes en attente sur le PC, réessaie dans quelques minutes."
             default: return message ?? "Erreur de Sunlight"
             }
@@ -230,11 +242,7 @@ final class SunlightClient {
             throw SunlightError.transport((error as NSError).localizedDescription)
         }
         guard let http = response as? HTTPURLResponse else { throw SunlightError.transport("Réponse invalide") }
-        if http.statusCode == 401 { throw SunlightError.unauthorized }
-        guard (200..<300).contains(http.statusCode) else {
-            let detail = try? decoder.decode(SunlightErrorBody.self, from: data).error
-            throw SunlightError.http(status: http.statusCode, code: detail?.code, message: detail?.message)
-        }
+        if let error = SunlightError(status: http.statusCode, body: data) { throw error }
         return data
     }
 
@@ -260,6 +268,11 @@ final class SunlightClient {
 
     func pairStatus(id: String) async throws -> SunlightPairStatus {
         try await get("v1/pair/\(id)")
+    }
+
+    /// Withdraws a pending request so its PIN leaves the PC ("pair_cancel").
+    func cancelPairing(id: String) async throws {
+        _ = try await send(request("DELETE", "v1/pair/\(id)"))
     }
 
     /// Revokes this device's own token (newer servers; 404 on older ones).
@@ -403,6 +416,8 @@ final class SunlightEventStream {
     private var failures = 0
     private var lastEventID: String?
     private var retryMilliseconds = 3000
+    /// The last connection got a 200: the server closed a live stream.
+    private var wasOpen = false
 
     fileprivate init(client: SunlightClient, onEvent: @escaping (SunlightEvent) -> Void,
                      onState: @escaping (State) -> Void) {
@@ -440,7 +455,7 @@ final class SunlightEventStream {
                 return .cancel
             }
             guard status == 200 else { return .cancel }
-            self.queue.async { self.failures = 0 }
+            self.queue.async { self.failures = 0; self.wasOpen = true }
             self.report(.open)
             return .allow
         }
@@ -484,7 +499,10 @@ final class SunlightEventStream {
         failures += 1
         report(.closed)
         let base = Double(retryMilliseconds) / 1000
-        let delay = min(base * pow(2, Double(min(failures - 1, 4))), 60)
+        // A live stream the server closed (a revoked device, a restart):
+        // reconnect at once, so a 401 shows without waiting.
+        let delay = wasOpen ? 0.2 : min(base * pow(2, Double(min(failures - 1, 4))), 60)
+        wasOpen = false
         queue.asyncAfter(deadline: .now() + delay) { self.connect() }
     }
 }

@@ -88,6 +88,60 @@ final class SunlightPairingTests: XCTestCase {
         XCTAssertEqual(machine.phase, .expired)
     }
 
+    private func waiting() -> SunlightPairingMachine {
+        var machine = SunlightPairingMachine()
+        machine.start(pin: "1234")
+        machine.started(start(), now: now)
+        return machine
+    }
+
+    private func gone(_ code: String) -> Error {
+        SunlightError(status: 404, body: Data(#"{"error": {"code": "\#(code)", "message": "pairing request gone"}}"#.utf8))!
+    }
+
+    func testDeniedOnThePC() {
+        var machine = waiting()
+        machine.failed(gone("pair_denied"))
+        XCTAssertEqual(machine.phase, .denied)
+        XCTAssertTrue(machine.phase.isFinished)
+        XCTAssertFalse(machine.shouldPoll)
+        XCTAssertNil(machine.phase.pin)
+    }
+
+    func testExpiredOnThePC() {
+        var machine = waiting()
+        machine.failed(gone("pair_expired"))
+        XCTAssertEqual(machine.phase, .expired)
+    }
+
+    func testUnknownRequest() {
+        var machine = waiting()
+        machine.failed(gone("pair_not_found"))
+        XCTAssertEqual(machine.phase, .failed(SunlightPairingMachine.notFoundMessage))
+    }
+
+    func testOlderServersAndUnreadableBodiesMeanExpired() {
+        var machine = waiting()
+        machine.failed(SunlightError(status: 404, body: Data("404 page not found".utf8))!)
+        XCTAssertEqual(machine.phase, .expired)
+    }
+
+    func testDenialAfterCancelIsIgnored() {
+        var machine = waiting()
+        machine.cancel()
+        machine.failed(gone("pair_denied"))
+        XCTAssertEqual(machine.phase, .idle)
+    }
+
+    func testRestartAfterDenial() {
+        var machine = waiting()
+        machine.failed(gone("pair_denied"))
+        machine.start(pin: "5678")
+        XCTAssertEqual(machine.phase, .starting(pin: "5678"))
+        machine.started(start(), now: now)
+        XCTAssertTrue(machine.shouldPoll)
+    }
+
     func testTransientErrorsAreTolerated() {
         var machine = SunlightPairingMachine()
         machine.start(pin: "1234")
