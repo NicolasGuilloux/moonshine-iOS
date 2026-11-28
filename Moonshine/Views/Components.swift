@@ -13,12 +13,14 @@ struct CoverArt: View {
 
     var body: some View {
         let _ = (store.artVersion, artwork.version)
-        ZStack {
-            if let image = artwork.image(.grid, for: app.name ?? "") ?? store.boxArt(for: app) {
-                Image(uiImage: image).resizable().scaledToFill()
-            } else {
-                GeneratedCover(title: app.name ?? "?")
-            }
+        if let image = artwork.image(.grid, for: app.name ?? "") ?? store.boxArt(for: app) {
+            // A filled image reports its filled size: keep it in an overlay so
+            // the cover takes the size it is given, whatever the art's shape.
+            Color.clear
+                .overlay { Image(uiImage: image).resizable().scaledToFill() }
+                .clipped()
+        } else {
+            GeneratedCover(title: app.name ?? "?")
         }
     }
 }
@@ -50,21 +52,29 @@ struct Backdrop: View {
     let image: UIImage?
 
     var body: some View {
-        ZStack {
-            Theme.background
-            if let image {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFill()
-                    .blur(radius: 40)
-                    .opacity(0.45)
-                    .transition(.opacity)
-                    .id(image)
+        // The art sits in an overlay: as a ZStack child, a filled image would
+        // make the backdrop (and the whole screen) as wide as the scaled art.
+        Theme.background
+            .overlay {
+                if let image {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFill()
+                        .blur(radius: 70)
+                        .saturation(1.5)
+                        .opacity(0.55)
+                        .transition(.opacity)
+                        .id(image)
+                }
             }
-            LinearGradient(colors: [Theme.background.opacity(0.2), Theme.background.opacity(0.85), Theme.background],
-                           startPoint: .top, endPoint: .bottom)
-        }
-        .ignoresSafeArea()
+            .overlay {
+                LinearGradient(stops: [.init(color: Theme.background.opacity(0.2), location: 0),
+                                       .init(color: Theme.background.opacity(0.85), location: 0.7),
+                                       .init(color: Theme.background, location: 1)],
+                               startPoint: .top, endPoint: .bottom)
+            }
+            .clipped()
+            .ignoresSafeArea()
         .animation(.easeInOut(duration: 0.35), value: image)
     }
 }
@@ -118,10 +128,8 @@ struct MenuRow<Trailing: View>: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 14)
-        .background(
-            RoundedRectangle(cornerRadius: Theme.corner, style: .continuous)
-                .fill(focused ? Theme.surfaceHigh : Theme.surface.opacity(0.75))
-        )
+        .glass(RoundedRectangle(cornerRadius: Theme.corner, style: .continuous),
+               tint: focused ? 0.18 : 0.08, border: focused ? 0.4 : 0.18)
         .focusRing(focused, scale: 1.02)
     }
 }
@@ -152,7 +160,7 @@ struct ToggleBadge: View {
     let on: Bool
     var body: some View {
         Capsule()
-            .fill(on ? Theme.accent : Color.white.opacity(0.15))
+            .fill(on ? Theme.teal : Color.white.opacity(0.15))
             .frame(width: 46, height: 28)
             .overlay(alignment: on ? .trailing : .leading) {
                 Circle().fill(.white).padding(3)
@@ -168,22 +176,37 @@ struct ScreenHeader: View {
     let back: () -> Void
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 14) {
-            Button(action: back) {
-                Image(systemName: "chevron.left")
-                    .font(.title3.weight(.bold))
-                    .foregroundStyle(Theme.text)
-                    .frame(width: 40, height: 40)
-                    .background(Circle().fill(Color.white.opacity(0.1)))
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(.title, design: .rounded).weight(.bold)).foregroundStyle(Theme.text)
-                if let subtitle {
-                    Text(subtitle).font(.subheadline).foregroundStyle(Theme.textDim)
+        VStack(alignment: .leading, spacing: 14) {
+            BackButton(action: back)
+            if !title.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title)
+                        .font(.system(size: 34, weight: .bold))
+                        .tracking(-0.5)
+                        .foregroundStyle(Theme.text)
+                    if let subtitle {
+                        Text(subtitle).font(.subheadline).foregroundStyle(Theme.textDim)
+                    }
                 }
             }
-            Spacer()
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// The round frosted back button at the top left of a screen.
+struct BackButton: View {
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "chevron.left")
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(Theme.text)
+                .frame(width: 44, height: 44)
+                .glass(Circle(), tint: 0.12, border: 0.24)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Retour")
     }
 }
 
@@ -191,15 +214,55 @@ struct ToastView: View {
     let toast: Toast
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: toast.isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-                .foregroundStyle(toast.isError ? Theme.offline : Theme.online)
+            Circle()
+                .fill(toast.isError ? Theme.offline : Color(red: 0.369, green: 0.918, blue: 0.831))
+                .frame(width: 8, height: 8)
             Text(toast.text).font(.subheadline.weight(.medium)).foregroundStyle(Theme.text)
+            Spacer(minLength: 0)
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 12)
-        .background(.ultraThinMaterial, in: Capsule())
-        .environment(\.colorScheme, .dark)
-        .padding(.horizontal, 24)
+        .padding(.horizontal, 16)
+        .frame(minHeight: 48)
+        .glass(RoundedRectangle(cornerRadius: 24, style: .continuous), tint: 0.06, border: 0.24)
+        .shadow(color: .black.opacity(0.45), radius: 20, y: 16)
+        .padding(.horizontal, 16)
+    }
+}
+
+/// A grouped list on frosted glass: rows separated by hairlines.
+struct GlassList<Content: View>: View {
+    @ViewBuilder var content: () -> Content
+    var body: some View {
+        VStack(spacing: 0) { content() }
+            .glass(RoundedRectangle(cornerRadius: 24, style: .continuous), tint: 0.08, border: 0.18)
+            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+    }
+}
+
+/// One "key ... value" row of a GlassList.
+struct GlassListRow: View {
+    let title: String
+    var value: String = ""
+    var chevron = false
+    var focused = false
+    var last = false
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(title).font(.system(size: 15)).foregroundStyle(Theme.text)
+            Spacer(minLength: 8)
+            Text(value).font(.system(size: 14)).foregroundStyle(Theme.textDim)
+                .multilineTextAlignment(.trailing).lineLimit(2)
+            if chevron {
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.textDim)
+            }
+        }
+        .padding(.horizontal, 16)
+        .frame(minHeight: 50)
+        .background(focused ? Color.white.opacity(0.14) : .clear)
+        .overlay(alignment: .bottom) {
+            if !last { Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1) }
+        }
+        .contentShape(Rectangle())
     }
 }
 

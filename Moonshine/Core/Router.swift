@@ -11,6 +11,7 @@ import SwiftUI
 enum Route: Hashable {
     case library
     case game(hostID: String, appID: String)
+    case games(filter: GameFilter)
     case hosts
     case addHost
     case pairing
@@ -50,10 +51,12 @@ struct PadHandler: ViewModifier {
     let route: Route
     let handle: (PadButton) -> Void
     @EnvironmentObject private var router: Router
+    @EnvironmentObject private var store: HostStore
 
     func body(content: Content) -> some View {
         content.onReceive(Gamepad.shared.events) { button in
-            if router.top == route { handle(button) }
+            // The launch screen takes the controller while it is up.
+            if router.top == route, store.launching == nil { handle(button) }
         }
     }
 }

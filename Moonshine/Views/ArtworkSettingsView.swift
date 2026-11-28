@@ -2,8 +2,8 @@
 //  ArtworkSettingsView.swift
 //  Moonshine
 //
-//  Enter the SteamGridDB API key: paste it (copied from the SteamGridDB
-//  site on the phone), or type it with a hexadecimal keypad.
+//  Enter the SteamGridDB API key with the system keyboard, or paste it
+//  (copied from the SteamGridDB site on the phone).
 //
 
 import SwiftUI
@@ -14,17 +14,9 @@ struct ArtworkSettingsView: View {
     @EnvironmentObject private var router: Router
 
     @SwiftUI.State private var key = ""
-    @SwiftUI.State private var row = 0
-    @SwiftUI.State private var col = 0
     @SwiftUI.State private var checking = false
     @SwiftUI.State private var result: Bool?
-
-    private static let keys: [[String]] = [
-        ["0", "1", "2", "3", "4", "5", "6", "7"],
-        ["8", "9", "a", "b", "c", "d", "e", "f"],
-        ["Coller", "⌫", "Effacer tout"],
-        ["Enregistrer"],
-    ]
+    @FocusState private var fieldFocused: Bool
 
     var body: some View {
         ZStack {
@@ -35,16 +27,24 @@ struct ArtworkSettingsView: View {
                     Text("Moonshine peut afficher les jaquettes, fonds et logos de SteamGridDB. Crée un compte gratuit sur steamgriddb.com, puis copie ta clé d'API depuis Préférences › API, et colle-la ici.")
                         .font(.callout)
                         .foregroundStyle(Theme.textDim)
-                    Text(key.isEmpty ? "Aucune clé" : key)
+                    TextField("", text: $key, prompt: Text("Clé d'API").foregroundStyle(Theme.textDim))
                         .font(.system(.body, design: .monospaced).weight(.semibold))
-                        .foregroundStyle(key.isEmpty ? Theme.textDim : Theme.text)
-                        .lineLimit(2)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .foregroundStyle(Theme.text)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .keyboardType(.asciiCapable)
+                        .submitLabel(.done)
+                        .focused($fieldFocused)
+                        .onSubmit(save)
+                        .onChange(of: key) { _, _ in result = nil }
                         .padding(16)
                         .background(RoundedRectangle(cornerRadius: Theme.corner).fill(Theme.surface))
                         .overlay(RoundedRectangle(cornerRadius: Theme.corner).strokeBorder(borderColor, lineWidth: 1.5))
                     status
-                    keypad
+                    HStack(spacing: 10) {
+                        actionButton("Coller", symbol: "doc.on.clipboard", primary: false, action: paste)
+                        actionButton("Enregistrer", symbol: "checkmark", primary: true, action: save)
+                    }
                 }
                 .padding(.horizontal, 20)
                 .padding(.vertical, 8)
@@ -52,8 +52,9 @@ struct ArtworkSettingsView: View {
                 .frame(maxWidth: .infinity)
             }
             .scrollIndicators(.hidden)
+            .scrollDismissesKeyboard(.interactively)
             .safeAreaInset(edge: .bottom) {
-                HStack { Spacer(); HintBar(hints: [("A", "Touche"), ("Y", "Coller"), ("☰", "Enregistrer"), ("B", "Retour")]); Spacer() }
+                HStack { Spacer(); HintBar(hints: [("A", "Saisir"), ("Y", "Coller"), ("☰", "Enregistrer"), ("B", "Retour")]); Spacer() }
                     .padding(.bottom, 8)
             }
         }
@@ -61,11 +62,24 @@ struct ArtworkSettingsView: View {
         .onPad(.artwork, perform: handle)
     }
 
+    private func actionButton(_ title: String, symbol: String, primary: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: symbol)
+                .font(.headline)
+                .foregroundStyle(primary ? Theme.background : Theme.text)
+                .frame(maxWidth: .infinity, minHeight: 50)
+                .background(RoundedRectangle(cornerRadius: Theme.corner, style: .continuous)
+                    .fill(primary ? Theme.accent : Theme.surface))
+        }
+        .buttonStyle(.plain)
+        .disabled(checking)
+    }
+
     private var borderColor: Color {
         switch result {
         case .some(true): return Theme.online
         case .some(false): return Theme.offline
-        case .none: return Theme.accent.opacity(0.5)
+        case .none: return Theme.accent.opacity(fieldFocused ? 1 : 0.5)
         }
     }
 
@@ -77,38 +91,6 @@ struct ArtworkSettingsView: View {
             Label("Clé valide, les jaquettes arrivent", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.online)
         } else if result == false {
             Label("Clé refusée par SteamGridDB", systemImage: "xmark.octagon.fill").foregroundStyle(Theme.offline)
-        }
-    }
-
-    private var keypad: some View {
-        VStack(spacing: 8) {
-            ForEach(Array(Self.keys.enumerated()), id: \.offset) { r, keys in
-                HStack(spacing: 6) {
-                    ForEach(Array(keys.enumerated()), id: \.offset) { c, label in
-                        let focused = r == row && c == col
-                        Text(label)
-                            .font(.system(size: label.count > 1 ? 16 : 20, weight: .semibold, design: .rounded))
-                            .foregroundStyle(focused ? Theme.background : Theme.text)
-                            .frame(maxWidth: .infinity, minHeight: 46)
-                            .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .fill(focused ? Theme.accent : (label.count > 1 ? Theme.surfaceHigh : Theme.surface)))
-                            .scaleEffect(focused ? 1.06 : 1)
-                            .animation(Theme.focusSpring, value: focused)
-                            .onTapGesture { row = r; col = c; press(label) }
-                    }
-                }
-            }
-        }
-    }
-
-    private func press(_ label: String) {
-        result = nil
-        switch label {
-        case "Coller": paste()
-        case "⌫": if !key.isEmpty { key.removeLast() }
-        case "Effacer tout": key = ""
-        case "Enregistrer": save()
-        default: if key.count < 64 { key.append(label) }
         }
     }
 
@@ -124,6 +106,8 @@ struct ArtworkSettingsView: View {
 
     private func save() {
         guard !checking else { return }
+        fieldFocused = false
+        let key = key.trimmingCharacters(in: .whitespacesAndNewlines)
         if key.isEmpty {
             artwork.apiKey = ""
             store.show("Jaquettes SteamGridDB désactivées")
@@ -142,21 +126,12 @@ struct ArtworkSettingsView: View {
     }
 
     private func handle(_ button: PadButton) {
-        let keys = Self.keys
         switch button {
-        case .up:
-            row = max(row - 1, 0)
-            col = min(col, keys[row].count - 1)
-        case .down:
-            row = min(row + 1, keys.count - 1)
-            col = min(col, keys[row].count - 1)
-        case .left: col = max(col - 1, 0)
-        case .right: col = min(col + 1, keys[row].count - 1)
-        case .a: press(keys[row][col])
-        case .x: press("⌫")
-        case .y: press("Coller")
+        case .a: fieldFocused = true
+        case .y: paste()
         case .menu: save()
-        case .b: router.pop()
+        case .b:
+            if fieldFocused { fieldFocused = false } else { router.pop() }
         default: break
         }
     }

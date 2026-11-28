@@ -35,6 +35,7 @@ enum DemoData {
         switch arguments[i + 1] {
         case "game": router.push(.game(hostID: "demo-1", appID: "2"))
         case "hosts": router.push(.hosts)
+        case "games": router.push(.games(filter: .installed))
         case "addHost": router.push(.addHost)
         case "settings": router.push(.settings)
         case "artwork": router.push(.artwork)

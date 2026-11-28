@@ -54,6 +54,7 @@
 		98D5856D1C0EA79600F6CC00 /* TemporaryHost.m in Sources */ = {isa = PBXBuildFile; fileRef = 98D5856C1C0EA79600F6CC00 /* TemporaryHost.m */; };
 		98D585701C0ED0E800F6CC00 /* TemporarySettings.m in Sources */ = {isa = PBXBuildFile; fileRef = 98D5856F1C0ED0E800F6CC00 /* TemporarySettings.m */; };
 		9A70478B8DEFDA019B4A5470 /* LibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B72543F59CC8FB3C4DE80FE5 /* LibraryView.swift */; };
+		7E3B1F94C2A84D6B9E07A5C3 /* GamesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D2A9C61B7E04F3A8C15D9E2 /* GamesView.swift */; };
 		AE474029A194BA9CCB235FEE /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 22D24FDF8A88FFBC9DDF0A8A /* RootView.swift */; };
 		B30D4DF4B949B552BFD841AB /* ArtworkStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74F5432F9D05D1734A50E1CA /* ArtworkStore.swift */; };
 		BEE7484CA5210151B31C55C4 /* ArtworkSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2CA4E089E8CBC9499B3366F /* ArtworkSettingsView.swift */; };
@@ -244,6 +245,7 @@
 		98D5856F1C0ED0E800F6CC00 /* TemporarySettings.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; name = TemporarySettings.m; path = Database/TemporarySettings.m; sourceTree = "<group>"; };
 		AE7A41D7A3D9C9064DB49E50 /* HostsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = HostsView.swift; path = Moonshine/Views/HostsView.swift; sourceTree = SOURCE_ROOT; };
 		B72543F59CC8FB3C4DE80FE5 /* LibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LibraryView.swift; path = Moonshine/Views/LibraryView.swift; sourceTree = SOURCE_ROOT; };
+		4D2A9C61B7E04F3A8C15D9E2 /* GamesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = GamesView.swift; path = Moonshine/Views/GamesView.swift; sourceTree = SOURCE_ROOT; };
 		B8804548ADF163A34287B074 /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Components.swift; path = Moonshine/Views/Components.swift; sourceTree = SOURCE_ROOT; };
 		C2CA4E089E8CBC9499B3366F /* ArtworkSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ArtworkSettingsView.swift; path = Moonshine/Views/ArtworkSettingsView.swift; sourceTree = SOURCE_ROOT; };
 		CD444869A4A28658F0E6EE12 /* StreamPrefs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StreamPrefs.swift; path = Moonshine/Core/StreamPrefs.swift; sourceTree = SOURCE_ROOT; };
@@ -432,6 +434,7 @@
 				8DA640279329F59943054913 /* GameDetailView.swift */,
 				AE7A41D7A3D9C9064DB49E50 /* HostsView.swift */,
 				B72543F59CC8FB3C4DE80FE5 /* LibraryView.swift */,
+				4D2A9C61B7E04F3A8C15D9E2 /* GamesView.swift */,
 				22D24FDF8A88FFBC9DDF0A8A /* RootView.swift */,
 				E1F34BECAF8D1B1F173AAC44 /* SettingsView.swift */,
 				C2CA4E089E8CBC9499B3366F /* ArtworkSettingsView.swift */,
@@ -1040,6 +1043,7 @@
 				1376420CAC7C621B62DE4F62 /* GameDetailView.swift in Sources */,
 				2AE740BE9A90F524BE30B60E /* HostsView.swift in Sources */,
 				9A70478B8DEFDA019B4A5470 /* LibraryView.swift in Sources */,
+				7E3B1F94C2A84D6B9E07A5C3 /* GamesView.swift in Sources */,
 				AE474029A194BA9CCB235FEE /* RootView.swift in Sources */,
 				917D40FBAE83F8C1E7C44C1D /* SettingsView.swift in Sources */,
 				B30D4DF4B949B552BFD841AB /* ArtworkStore.swift in Sources */,

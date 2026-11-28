@@ -16,7 +16,8 @@ struct SettingsView: View {
 
     @SwiftUI.State private var focus = 0
 
-    private let rows = Setting.allCases
+    // The default bitrate and the SteamGridDB key live in the Options tab.
+    private let rows = Setting.allCases.filter { $0 != .bitrate && $0 != .artwork }
     private let framerates = [30, 60, 90, 120]
     private let codecs: [(UInt32, String)] = [(0, "Auto"), (1, "H.264"), (2, "HEVC"), (3, "AV1")]
     private let audios: [(Int, String)] = [(2, "Stéréo"), (6, "5.1"), (8, "7.1")]
@@ -25,7 +26,7 @@ struct SettingsView: View {
         ZStack {
             Backdrop(image: nil)
             VStack(alignment: .leading, spacing: 18) {
-                ScreenHeader(title: "Réglages", subtitle: "Qualité du stream", back: router.pop)
+                ScreenHeader(title: "Qualité du stream", subtitle: "Appliquée au prochain lancement", back: router.pop)
                 ScrollViewReader { proxy in
                     ScrollView {
                         VStack(spacing: 10) {

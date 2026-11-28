@@ -29,6 +29,11 @@ final class HostStore: NSObject, ObservableObject {
     @Published private(set) var artVersion = 0
     @Published var pairing: PairingState = .idle
     @Published var toast: Toast?
+    /// When the game list last came back from the PC.
+    @Published private(set) var lastSync: Date?
+    /// The game being launched, shown over the interface until the stream
+    /// view takes over.
+    @Published var launching: TemporaryApp?
 
     private var discovery: DiscoveryManager?
     private var assets: AppAssetManager?
@@ -252,6 +257,7 @@ final class HostStore: NSObject, ObservableObject {
                     return
                 }
                 self.merge(list, into: host)
+                self.lastSync = Date()
                 if host.uuid == self.selectedHostID {
                     self.loadCachedGames(for: host)
                     self.assets?.stopRetrieving()

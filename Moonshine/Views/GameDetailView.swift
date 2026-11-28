@@ -2,11 +2,15 @@
 //  GameDetailView.swift
 //  Moonshine
 //
+//  A game's page: hero art, play or resume, the game's own settings, and
+//  the details. Genre, description, tags, size, location and play time are
+//  shown greyed: Sunshine does not report them.
+//
 
 import SwiftUI
 
 private enum GameAction: Hashable {
-    case play, quit, bitrate, hide
+    case play, quit, bitrate
 }
 
 struct GameDetailView: View {
@@ -30,7 +34,7 @@ struct GameDetailView: View {
         guard let app else { return [] }
         var list: [GameAction] = [.play]
         if store.isRunning(app) { list.append(.quit) }
-        list += [.bitrate, .hide]
+        list.append(.bitrate)
         return list
     }
 
@@ -38,128 +42,255 @@ struct GameDetailView: View {
     private var bitrateChoices: [Int?] { [nil] + BitratePreset.all.map { $0.kbps } }
 
     var body: some View {
-        GeometryReader { geo in
-            let portrait = geo.size.height > geo.size.width
-            ZStack {
-                Backdrop(image: store.backdrop(for: app, artwork: artwork))
-                if let app {
-                    VStack(alignment: .leading, spacing: 0) {
-                        ScreenHeader(title: "", back: router.pop)
-                            .padding(.horizontal, 20)
-                            .padding(.top, 8)
-                        if portrait {
-                            ScrollView {
-                                VStack(spacing: 22) {
-                                    cover(app).frame(width: min(geo.size.width * 0.55, 260))
-                                    info(app, centered: true)
-                                    actionList(app)
-                                }
+        ZStack(alignment: .topLeading) {
+            Theme.background.ignoresSafeArea()
+            if let app {
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        ZStack(alignment: .top) {
+                            hero(app)
+                            content(app)
                                 .padding(.horizontal, 20)
-                                .padding(.bottom, 30)
-                            }
-                            .scrollIndicators(.hidden)
-                        } else {
-                            HStack(alignment: .center, spacing: 36) {
-                                cover(app).frame(height: geo.size.height * 0.62)
-                                ScrollView {
-                                    VStack(alignment: .leading, spacing: 18) {
-                                        info(app, centered: false)
-                                        actionList(app)
-                                    }
-                                    .padding(.vertical, 14)
-                                    .padding(.horizontal, 14)
-                                }
-                                .scrollIndicators(.hidden)
-                                .frame(maxWidth: 480)
-                            }
-                            .padding(.horizontal, 32)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .padding(.top, 230)
+                                .padding(.bottom, 40)
+                                .frame(maxWidth: 640)
                         }
-                        HStack { Spacer(); HintBar(hints: [("A", "Valider"), ("◀▶", "Débit"), ("B", "Retour")]); Spacer() }
-                            .padding(.bottom, 8)
+                        .frame(maxWidth: .infinity)
                     }
+                    .scrollIndicators(.hidden)
+                    .ignoresSafeArea(edges: .top)
+                    .onChange(of: focus) { _, i in withAnimation { proxy.scrollTo(i, anchor: .center) } }
                 }
             }
+            BackButton(action: router.pop)
+                .padding(.leading, 16)
+                .padding(.top, 6)
         }
         .onPad(route, perform: handle)
         .onChange(of: actions.count) { _, count in focus = min(focus, max(count - 1, 0)) }
     }
 
-    private func cover(_ app: TemporaryApp) -> some View {
-        CoverArt(app: app)
-            .aspectRatio(3 / 4, contentMode: .fit)
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .shadow(color: .black.opacity(0.5), radius: 24, y: 12)
-    }
+    // MARK: Hero
 
-    private func info(_ app: TemporaryApp, centered: Bool) -> some View {
-        VStack(alignment: centered ? .center : .leading, spacing: 6) {
-            if let logo = artwork.image(.logo, for: app.name ?? "") {
-                Image(uiImage: logo)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(maxWidth: 320, maxHeight: 110, alignment: centered ? .center : .leading)
-                    .shadow(color: .black.opacity(0.6), radius: 12)
-                    .accessibilityLabel(app.name ?? "")
+    private func hero(_ app: TemporaryApp) -> some View {
+        let _ = (store.artVersion, artwork.version)
+        return ZStack {
+            if let image = store.backdrop(for: app, artwork: artwork) {
+                Color.clear.overlay { Image(uiImage: image).resizable().scaledToFill() }.clipped()
             } else {
-                Text(app.name ?? "")
-                    .font(.system(.largeTitle, design: .rounded).weight(.heavy))
-                    .foregroundStyle(Theme.text)
-                    .multilineTextAlignment(centered ? .center : .leading)
+                GeneratedCover(title: "")
             }
-            HStack(spacing: 10) {
-                Label(app.host?.name ?? "", systemImage: "desktopcomputer")
-                if app.hdrSupported { Text("HDR").font(.caption.weight(.heavy)).padding(.horizontal, 6).padding(.vertical, 2)
-                    .overlay(RoundedRectangle(cornerRadius: 4).stroke(Theme.textDim)) }
-                if store.isRunning(app) { Label("En cours", systemImage: "play.circle.fill").foregroundStyle(Theme.online) }
-            }
-            .font(.subheadline.weight(.medium))
-            .foregroundStyle(Theme.textDim)
+            LinearGradient(stops: [.init(color: Theme.background.opacity(0), location: 0.4),
+                                   .init(color: Theme.background.opacity(0.6), location: 0.72),
+                                   .init(color: Theme.background, location: 1)],
+                           startPoint: .top, endPoint: .bottom)
         }
-        .frame(maxWidth: .infinity, alignment: centered ? .center : .leading)
+        .frame(height: 440)
+        .frame(maxWidth: .infinity)
+        .accessibilityHidden(true)
     }
 
-    private func actionList(_ app: TemporaryApp) -> some View {
-        VStack(spacing: 12) {
-            ForEach(Array(actions.enumerated()), id: \.element) { index, action in
-                row(action, app: app, focused: focus == index)
-                    .onTapGesture {
-                        focus = index
-                        activate(action, app: app)
+    // MARK: Content
+
+    private func content(_ app: TemporaryApp) -> some View {
+        let running = store.isRunning(app)
+        let pcName = app.host?.name ?? "le PC"
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("Genre")
+                .font(.system(size: 12, weight: .semibold))
+                .padding(.horizontal, 11)
+                .padding(.vertical, 5)
+                .glass(Capsule(), tint: 0.14, border: 0.22)
+                .comingSoon()
+            title(app)
+            Text(metaLine(app))
+                .font(.system(size: 13.5))
+                .foregroundStyle(Color.white.opacity(0.78))
+
+            VStack(spacing: 10) {
+                if running {
+                    HStack(spacing: 10) {
+                        Circle().fill(Theme.online).frame(width: 10, height: 10).shadow(color: Theme.online, radius: 6)
+                        Text("En cours sur \(pcName)")
                     }
+                    .font(.system(size: 16, weight: .semibold))
+                    .frame(maxWidth: .infinity, minHeight: 56)
+                    .background(Capsule().fill(Theme.online.opacity(0.22)))
+                    .overlay(Capsule().strokeBorder(Theme.tealLight.opacity(0.45)))
+                }
+                actionView(.play, app: app, index: 0)
+                if running { actionView(.quit, app: app, index: 1) }
+            }
+            .padding(.top, 10)
+
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                tile("Emplacement", "—").comingSoon()
+                tile("Taille", "—").comingSoon()
+                tile("Dernière session", store.lastPlayedLabel(app))
+                tile("Temps de jeu", "—").comingSoon()
+            }
+            .padding(.top, 4)
+
+            Text("Réglages du jeu")
+                .font(.system(size: 20, weight: .bold))
+                .padding(.top, 14)
+                .accessibilityAddTraits(.isHeader)
+            ForEach(Array(actions.enumerated()), id: \.element) { index, action in
+                if action == .bitrate { actionView(action, app: app, index: index) }
+            }
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("À propos du jeu")
+                    .font(.system(size: 20, weight: .bold))
+                    .accessibilityAddTraits(.isHeader)
+                Text("La description, les genres et les infos du jeu arriveront bientôt.")
+                    .font(.system(size: 15))
+                    .lineSpacing(4)
+                    .foregroundStyle(Color.white.opacity(0.82))
+                HStack(spacing: 6) {
+                    ForEach(["Genre", "Modes", "Tags"], id: \.self) { tag in
+                        Text(tag)
+                            .font(.system(size: 12, weight: .semibold))
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 5)
+                            .background(Capsule().fill(Color.white.opacity(0.10)))
+                            .overlay(Capsule().strokeBorder(Color.white.opacity(0.18)))
+                    }
+                }
+                .padding(.top, 4)
+            }
+            .padding(.top, 14)
+            .comingSoon()
+
+            infoList(app)
+                .padding(.top, 6)
+
+            if artwork.isEnabled {
+                Text("Artworks · SteamGridDB")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Color.white.opacity(0.55))
+                    .padding(.top, 2)
             }
         }
+        .foregroundStyle(Theme.text)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder
-    private func row(_ action: GameAction, app: TemporaryApp, focused: Bool) -> some View {
-        switch action {
-        case .play:
-            HStack(spacing: 12) {
-                if busy { ProgressView().tint(Theme.background) } else { Image(systemName: "play.fill") }
-                Text(store.isRunning(app) ? "Reprendre" : "Jouer")
-            }
-            .font(.title3.weight(.bold))
-            .foregroundStyle(focused ? Theme.background : Theme.text)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 16)
-            .background(RoundedRectangle(cornerRadius: Theme.corner, style: .continuous)
-                .fill(focused ? Theme.accent : Theme.surfaceHigh))
-            .focusRing(focused, scale: 1.03)
-        case .quit:
-            MenuRow(symbol: "xmark.circle.fill",
-                    title: confirmQuit ? "Appuie encore pour quitter" : "Quitter le jeu",
-                    subtitle: "Ferme le jeu sur le PC", focused: focused, destructive: true)
-        case .bitrate:
-            let kbps = prefs.gameBitrate(hostID: hostID, appID: appID)
-            MenuRow(symbol: "speedometer", title: "Débit pour ce jeu",
-                    subtitle: kbps == nil ? "Par défaut : \(BitrateFormat.label(prefs.bitrateKbps))" : nil,
-                    focused: focused) {
-                ValueStepper(value: kbps.map { BitrateFormat.mbps($0) } ?? "Défaut", focused: focused)
-            }
-        case .hide:
-            MenuRow(symbol: "eye.slash", title: "Masquer de la bibliothèque", focused: focused)
+    private func title(_ app: TemporaryApp) -> some View {
+        if let logo = artwork.image(.logo, for: app.name ?? "") {
+            Image(uiImage: logo)
+                .resizable()
+                .scaledToFit()
+                .frame(maxWidth: 300, maxHeight: 110, alignment: .leading)
+                .shadow(color: .black.opacity(0.55), radius: 12)
+                .accessibilityLabel(app.name ?? "")
+                .accessibilityAddTraits(.isHeader)
+        } else {
+            Text((app.name ?? "").uppercased())
+                .font(.system(size: 42, weight: .heavy))
+                .lineSpacing(-4)
+                .minimumScaleFactor(0.5)
+                .lineLimit(3)
+                .shadow(color: .black.opacity(0.55), radius: 12)
+                .accessibilityAddTraits(.isHeader)
         }
+    }
+
+    private func metaLine(_ app: TemporaryApp) -> String {
+        var parts: [String] = []
+        if let host = app.host { parts.append(host.name) }
+        if app.hdrSupported { parts.append("HDR") }
+        parts.append(store.isRunning(app) ? "En cours" : store.lastPlayedLabel(app))
+        return parts.joined(separator: " · ")
+    }
+
+    private func tile(_ key: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(key).font(.system(size: 11.5)).foregroundStyle(Color.white.opacity(0.62))
+            Text(value).font(.system(size: 14.5, weight: .semibold)).lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color.white.opacity(0.06)))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.white.opacity(0.14)))
+    }
+
+    private func infoList(_ app: TemporaryApp) -> some View {
+        let host = app.host
+        let rows: [(String, String, Bool)] = [
+            ("Machine", [host?.name, host?.activeAddress].compactMap { $0 }.joined(separator: " · "), false),
+            ("HDR", app.hdrSupported ? "Pris en charge" : "Non", false),
+            ("Développeur", "—", true),
+            ("Sortie", "—", true),
+            ("Modes de jeu", "—", true),
+            ("Contrôles", "—", true),
+        ]
+        return VStack(spacing: 0) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
+                HStack(spacing: 14) {
+                    Text(row.0).foregroundStyle(Color.white.opacity(0.65))
+                    Spacer(minLength: 8)
+                    Text(row.1).fontWeight(.medium).multilineTextAlignment(.trailing)
+                }
+                .font(.system(size: 13.5))
+                .padding(.vertical, 12)
+                .overlay(alignment: .bottom) {
+                    if index < rows.count - 1 { Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1) }
+                }
+                .comingSoon(row.2)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 4)
+        .glass(RoundedRectangle(cornerRadius: 22, style: .continuous), tint: 0.08, border: 0.18)
+    }
+
+    // MARK: Actions
+
+    @ViewBuilder
+    private func actionView(_ action: GameAction, app: TemporaryApp, index: Int) -> some View {
+        let focused = focus == index
+        Group {
+            switch action {
+            case .play:
+                Button { activate(.play, app: app) } label: {
+                    HStack(spacing: 9) {
+                        if busy { ProgressView().tint(Theme.onAccent) } else { Image(systemName: "play.fill").font(.system(size: 15, weight: .bold)) }
+                        Text(store.isRunning(app) ? "Reprendre" : "Jouer")
+                            .lineLimit(1)
+                    }
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(Theme.onAccent)
+                    .frame(maxWidth: .infinity, minHeight: 56)
+                    .background(Capsule().fill(Color.white.opacity(0.95)))
+                    .shadow(color: .black.opacity(0.35), radius: 15, y: 12)
+                }
+                .buttonStyle(.plain)
+                .focusRing(focused, corner: 28, scale: 1.03)
+            case .quit:
+                Button { activate(.quit, app: app) } label: {
+                    Text(confirmQuit ? "Appuie encore pour arrêter" : "Arrêter le jeu")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(confirmQuit ? Color(red: 0.996, green: 0.792, blue: 0.792) : Theme.text)
+                        .frame(maxWidth: .infinity, minHeight: 50)
+                        .glass(Capsule(), tint: confirmQuit ? 0.06 : 0.12, border: 0.24)
+                        .background(Capsule().fill(confirmQuit ? Theme.offline.opacity(0.18) : .clear))
+                }
+                .buttonStyle(.plain)
+                .focusRing(focused, corner: 25, scale: 1.03)
+            case .bitrate:
+                let kbps = prefs.gameBitrate(hostID: hostID, appID: appID)
+                MenuRow(symbol: "speedometer", title: "Débit pour ce jeu",
+                        subtitle: kbps == nil ? "Par défaut : \(BitrateFormat.label(prefs.bitrateKbps))" : nil,
+                        focused: focused) {
+                    ValueStepper(value: kbps.map { BitrateFormat.mbps($0) } ?? "Défaut", focused: focused)
+                }
+                .onTapGesture { focus = index; activate(.bitrate, app: app) }
+            }
+        }
+        .id(index)
     }
 
     private func activate(_ action: GameAction, app: TemporaryApp) {
@@ -176,9 +307,6 @@ struct GameDetailView: View {
             }
         case .bitrate:
             router.push(.bitrate(hostID: hostID, appID: appID))
-        case .hide:
-            store.setHidden(app, hidden: true)
-            router.pop()
         }
     }
 

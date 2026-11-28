@@ -46,9 +46,31 @@ final class StreamLauncher {
         self.prefs = prefs
     }
 
+    private var pending: DispatchWorkItem?
+
+    /// Shows the launch screen, then opens the stream. The launch screen
+    /// stays a moment so it can be cancelled before anything starts.
     func launch(_ app: TemporaryApp, bitrateKbps: Int? = nil) {
         guard let navigation, navigation.viewControllers.count == 1,
-              let host = app.host, let appID = app.id else { return }
+              app.host != nil, app.id != nil, pending == nil else { return }
+        store.launching = app
+        let work = DispatchWorkItem { [weak self] in
+            self?.pending = nil
+            self?.startStream(app, bitrateKbps: bitrateKbps)
+        }
+        pending = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.9, execute: work)
+    }
+
+    func cancelLaunch() {
+        pending?.cancel()
+        pending = nil
+        store.launching = nil
+    }
+
+    private func startStream(_ app: TemporaryApp, bitrateKbps: Int?) {
+        guard let navigation, navigation.viewControllers.count == 1,
+              let host = app.host, let appID = app.id else { store.launching = nil; return }
         let kbps = bitrateKbps ?? prefs.effectiveBitrate(hostID: host.uuid, appID: appID)
         let controller = MSStreamConfigFactory.streamController(for: app, bitrateKbps: kbps)
 
@@ -59,6 +81,7 @@ final class StreamLauncher {
         navigation.onReturnToRoot = { [weak self, weak navigation] in
             navigation?.landscapeOnly = false
             Gamepad.shared.resume()
+            self?.store.launching = nil
             self?.store.streamDidEnd()
         }
         navigation.landscapeOnly = true
@@ -73,5 +96,7 @@ final class StreamLauncher {
                 navigation?.pushViewController(controller, animated: false)
             }
         }
+        // Off screen behind the stream: clear it so it is gone on return.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in self?.store.launching = nil }
     }
 }

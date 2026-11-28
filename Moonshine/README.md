@@ -23,12 +23,12 @@ art and the stream view.
 | Button | Menus |
 |---|---|
 | D-pad, left stick | Move |
-| A | Open, choose |
-| B | Back |
-| X | Library: play right away |
-| Y | Library: PCs |
-| L1 / R1 | Library: previous / next PC; bitrate: -10 / +10 Mb/s |
-| Menu | Settings |
+| A | Open, choose (on the "Reprendre" card: play) |
+| B | Back, close search |
+| X | Play the focused game |
+| Y | Search |
+| L1 / R1 | Library: previous / next tab; bitrate: -10 / +10 Mb/s |
+| Menu | Options tab |
 
 The bitrate is fixed when a stream starts (moonlight-common-c has no way
 to change it during a stream).
@@ -36,8 +36,17 @@ to change it during a stream).
 ## Demo mode
 
 Debug builds accept `-MoonshineDemo` (fake PCs and games),
-`-MoonshineRoute game|hosts|addHost|settings|bitrate` and
-`-MoonshineLandscape`, to work on the interface without a PC.
+`-MoonshineRoute game|hosts|addHost|settings|artwork|bitrate`,
+`-MoonshineTab options`, `-MoonshineSearch`, `-MoonshineLaunch` and
+`-MoonshineLandscape`. Without `-MoonshineDemo` they open the screen with
+the real PCs, to review it with real games.
+
+## Greyed features
+
+The design also shows what needs a companion on the PC: installing games
+("À installer", Downloads), game metadata (genre, description, size, play
+time) and the later launch steps. They are drawn greyed and do nothing
+until that exists.
 
 ## License
 
