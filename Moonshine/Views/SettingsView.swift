@@ -7,6 +7,9 @@ import SwiftUI
 
 private enum Setting: CaseIterable {
     case bitrate, artwork, resolution, framerate, codec, hdr, audio, audioOnPC, optimize, multiController, swapAB, framePacing, stats, about
+
+    /// Settings picked from a dropdown list.
+    var isChoice: Bool { [.resolution, .framerate, .codec, .audio].contains(self) }
 }
 
 struct SettingsView: View {
@@ -31,9 +34,14 @@ struct SettingsView: View {
                     ScrollView {
                         VStack(spacing: 10) {
                             ForEach(Array(rows.enumerated()), id: \.offset) { index, setting in
-                                row(setting, focused: focus == index)
-                                    .id(index)
-                                    .onTapGesture { focus = index; activate(setting) }
+                                if setting.isChoice {
+                                    row(setting, focused: focus == index)
+                                        .id(index)
+                                } else {
+                                    row(setting, focused: focus == index)
+                                        .id(index)
+                                        .onTapGesture { focus = index; activate(setting) }
+                                }
                             }
                         }
                         .padding(.vertical, 6)
@@ -64,25 +72,29 @@ struct SettingsView: View {
                 Image(systemName: "chevron.right").foregroundStyle(Theme.textDim)
             }
         case .resolution:
-            MenuRow(symbol: "rectangle.on.rectangle", title: "Résolution", focused: focused) {
-                ValueStepper(value: prefs.resolutionLabel, focused: focused)
-            }
+            Dropdown(symbol: "rectangle.on.rectangle", title: "Résolution", focused: focused,
+                     value: prefs.resolutionLabel,
+                     options: Resolution.choices.map { ($0.label, [$0.width, $0.height]) },
+                     selection: Binding(get: { [prefs.width, prefs.height] },
+                                        set: { prefs.width = $0[0]; prefs.height = $0[1]; prefs.save() }))
         case .framerate:
-            MenuRow(symbol: "film.stack", title: "Images par seconde",
-                    subtitle: prefs.framerate > UIScreen.main.maximumFramesPerSecond ? "Limité à \(UIScreen.main.maximumFramesPerSecond) par cet écran" : nil,
-                    focused: focused) {
-                ValueStepper(value: "\(prefs.framerate)", focused: focused)
-            }
+            Dropdown(symbol: "film.stack", title: "Images par seconde",
+                     subtitle: prefs.framerate > UIScreen.main.maximumFramesPerSecond ? "Limité à \(UIScreen.main.maximumFramesPerSecond) par cet écran" : nil,
+                     focused: focused, value: "\(prefs.framerate)",
+                     options: framerates.map { ("\($0) i/s", $0) },
+                     selection: Binding(get: { prefs.framerate }, set: { prefs.framerate = $0; prefs.save() }))
         case .codec:
-            MenuRow(symbol: "cpu", title: "Codec vidéo", subtitle: "HEVC ou AV1 : meilleure image à débit égal", focused: focused) {
-                ValueStepper(value: codecs.first { $0.0 == prefs.codec }?.1 ?? "Auto", focused: focused)
-            }
+            Dropdown(symbol: "cpu", title: "Codec vidéo", subtitle: "HEVC ou AV1 : meilleure image à débit égal",
+                     focused: focused, value: codecs.first { $0.0 == prefs.codec }?.1 ?? "Auto",
+                     options: codecs.map { ($0.1, $0.0) },
+                     selection: Binding(get: { prefs.codec }, set: { prefs.codec = $0; prefs.save() }))
         case .hdr:
             toggleRow("sun.max.fill", "HDR", "Si l'écran et le jeu le gèrent", prefs.hdr, focused)
         case .audio:
-            MenuRow(symbol: "speaker.wave.2.fill", title: "Son", focused: focused) {
-                ValueStepper(value: audios.first { $0.0 == prefs.audioChannels }?.1 ?? "Stéréo", focused: focused)
-            }
+            Dropdown(symbol: "speaker.wave.2.fill", title: "Son", focused: focused,
+                     value: audios.first { $0.0 == prefs.audioChannels }?.1 ?? "Stéréo",
+                     options: audios.map { ($0.1, $0.0) },
+                     selection: Binding(get: { prefs.audioChannels }, set: { prefs.audioChannels = $0; prefs.save() }))
         case .audioOnPC:
             toggleRow("hifispeaker.fill", "Garder le son sur le PC", nil, prefs.audioOnPC, focused)
         case .optimize:
@@ -152,5 +164,38 @@ struct SettingsView: View {
         case .b, .menu: router.pop()
         default: break
         }
+    }
+}
+
+/// A setting row that opens a native dropdown of its choices on tap.
+/// With a controller, left and right still step through the choices.
+private struct Dropdown<Value: Hashable>: View {
+    let symbol: String
+    let title: String
+    var subtitle: String? = nil
+    let focused: Bool
+    let value: String
+    let options: [(String, Value)]
+    @Binding var selection: Value
+
+    var body: some View {
+        Menu {
+            Picker(title, selection: $selection) {
+                ForEach(options, id: \.1) { option in
+                    Text(option.0).tag(option.1)
+                }
+            }
+        } label: {
+            MenuRow(symbol: symbol, title: title, subtitle: subtitle, focused: focused) {
+                HStack(spacing: 6) {
+                    Text(value).font(.callout.weight(.semibold)).monospacedDigit()
+                    Image(systemName: "chevron.up.chevron.down").font(.footnote.weight(.semibold))
+                }
+                .foregroundStyle(focused ? Theme.accent : Theme.textDim)
+            }
+            .multilineTextAlignment(.leading)
+        }
+        .menuOrder(.fixed)
+        .buttonStyle(.plain)
     }
 }
