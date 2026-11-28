@@ -69,7 +69,7 @@ struct LaunchOverlay: View {
     let app: TemporaryApp
     @EnvironmentObject private var store: HostStore
     @Environment(\.launcher) private var launcher
-    @State private var start = Date()
+    @SwiftUI.State private var start = Date()
 
     var body: some View {
         let pcName = app.host?.name ?? "le PC"
