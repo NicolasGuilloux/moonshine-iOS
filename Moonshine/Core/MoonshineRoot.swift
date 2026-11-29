@@ -97,6 +97,25 @@ import SwiftUI
                     DispatchQueue.main.asyncAfter(deadline: .now() + 8) { launcher.launchMode(button) }
                 }
                 companion.start()
+                // -MoonshineInstall provider/id: presses Install once the
+                // game is listed (a live prompt test without touches).
+                if let i = arguments.firstIndex(of: "-MoonshineInstall"), i + 1 < arguments.count {
+                    let parts = arguments[i + 1].split(separator: "/", maxSplits: 1).map(String.init)
+                    if parts.count == 2 {
+                        installWhenListed(SunlightGameKey(provider: parts[0], id: parts[1]), companion: companion, attempts: 60)
+                    }
+                }
+                // -MoonshinePad "SECONDS:down,a": controller presses after a delay.
+                if let i = arguments.firstIndex(of: "-MoonshinePad"), i + 1 < arguments.count {
+                    let spec = arguments[i + 1].split(separator: ":", maxSplits: 1).map(String.init)
+                    let delay = Double(spec.first ?? "") ?? 8
+                    let names: [String: PadButton] = ["up": .up, "down": .down, "left": .left, "right": .right,
+                                                      "a": .a, "b": .b, "x": .x, "y": .y]
+                    let buttons = (spec.count > 1 ? spec[1] : "").split(separator: ",").compactMap { names[String($0)] }
+                    for (n, button) in buttons.enumerated() {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + delay + Double(n) * 0.5) { Gamepad.shared.events.send(button) }
+                    }
+                }
                 // -MoonshineAutoPair: show a PIN as soon as it is found.
                 // -MoonshineAutoPairCancel: and give up 5 s later (withdraws the PIN).
                 if arguments.contains("-MoonshineAutoPair") || arguments.contains("-MoonshineAutoPairCancel") {
@@ -132,6 +151,16 @@ extension MoonshineRoot {
                 }
             } else if attempts > 0 {
                 autoPair(companion: companion, attempts: attempts - 1, cancelAfter: cancelAfter)
+            }
+        }
+    }
+
+    fileprivate static func installWhenListed(_ key: SunlightGameKey, companion: CompanionStore, attempts: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            if companion.status == .connected, let item = companion.item(for: key) {
+                companion.install(item)
+            } else if attempts > 0 {
+                installWhenListed(key, companion: companion, attempts: attempts - 1)
             }
         }
     }

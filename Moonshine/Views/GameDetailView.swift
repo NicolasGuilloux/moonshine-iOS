@@ -102,8 +102,16 @@ struct GameDetailView: View {
         .onAppear { if let key = item?.key { companion.loadDetails(key) } }
         .onChange(of: actions) { old, new in
             // Keep the focus on the same action when the list changes
-            // (install -> cancel -> play...), else on the first one.
-            if old.indices.contains(focus), let i = new.firstIndex(of: old[focus]) { focus = i } else { focus = 0 }
+            // (install -> cancel -> play...), else on the first one. A
+            // question that just came up takes the focus: A answers it, and
+            // never arms "Annuler l'installation" by surprise.
+            if !old.contains(.prompt), let i = new.firstIndex(of: .prompt) {
+                focus = i
+            } else if old.indices.contains(focus), let i = new.firstIndex(of: old[focus]) {
+                focus = i
+            } else {
+                focus = 0
+            }
             confirm = nil
         }
     }

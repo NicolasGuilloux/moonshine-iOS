@@ -140,7 +140,9 @@ the real PCs, to review it with real games.
 With `-MoonshineDemo`, `-MoonshineSunlight` adds a paired Sunlight with
 games in every state. `-MoonshineSunlightLive` uses a real Sunlight
 instead (start it with a `sunshine_state.json` whose `root.uniqueid` is
-`demo-1`), and `-MoonshineAutoPair` shows a PIN as soon as it is found (`-MoonshineAutoPairCancel` also gives up 5 s later). `SUNLIGHT_LIVE_*` variables run the client tests against a live server (see `Tests/SunlightKitTests/SunlightLiveTests.swift`).
+`demo-1`). With it, `-MoonshineInstall provider/id` presses Install once
+the game is listed, and `-MoonshinePad "SECONDS:down,a"` sends controller
+presses after a delay. `-MoonshineAutoPair` shows a PIN as soon as it is found (`-MoonshineAutoPairCancel` also gives up 5 s later). `SUNLIGHT_LIVE_*` variables run the client tests against a live server (see `Tests/SunlightKitTests/SunlightLiveTests.swift`).
 
 ## Greyed features
 

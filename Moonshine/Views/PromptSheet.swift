@@ -106,6 +106,8 @@ struct PromptSheet: View {
                         Text(option.label)
                             .font(.system(size: 16, weight: .semibold))
                             .lineLimit(2)
+                            // Paths: keep the end, the part that names the disk.
+                            .truncationMode(.middle)
                             .foregroundStyle(option.isEnabled ? Theme.text : Theme.textDim)
                             .opacity(option.isEnabled ? 1 : 0.7)
                         if option.isRecommended && option.isEnabled {
