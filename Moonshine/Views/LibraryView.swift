@@ -2,15 +2,17 @@
 //  LibraryView.swift
 //  Moonshine
 //
-//  The home screen: the PC and its modes at the top, the Home, Library,
-//  Downloads and Options tabs, search, and the floating tab bar.
-//  Downloads needs Sunlight, the companion on the PC: greyed without it.
+//  The home screen: the Home, Library, Downloads and Options tabs, search,
+//  and the floating tab bar. Home shows the pinned games in a row, then
+//  every installed game in a grid. The PC, its address, Desktop and Big
+//  Picture are in Options. Downloads needs Sunlight, the companion on the
+//  PC: greyed without it.
 //
 
 import SwiftUI
 
 enum HomeTab: CaseIterable {
-    /// The hero and the installed games, most recently played first.
+    /// The hero, the pinned games, then the installed games.
     case home
     /// Every game in a grid, with filters.
     case library
@@ -25,10 +27,13 @@ enum HomeTab: CaseIterable {
 }
 
 private enum HomeFocus: Hashable {
+    /// The PC and its modes, at the top of Options.
     case host, bigPicture, desktop
     case featured
-    case installedHeader
-    case game(Int)
+    /// A cover in the pinned row.
+    case pinned(Int)
+    /// A cover in the installed grid.
+    case installed(Int)
     case empty
     case option(Int)
     case refresh
@@ -61,6 +66,8 @@ struct LibraryView: View {
     /// The game shown in the hero: the last cover picked, else the featured one.
     @SwiftUI.State private var heroID: String?
     @SwiftUI.State private var query = ""
+    /// Columns of the installed grid, for the controller.
+    @SwiftUI.State private var columns = 3
     @FocusState private var searchFieldFocused: Bool
     @Environment(\.verticalSizeClass) private var verticalSizeClass
 
@@ -70,10 +77,20 @@ struct LibraryView: View {
     private var tabs: [HomeTab] { HomeTab.available(companion: companion.isConnected) }
 
     /// Installed games of the selected PC, most recently played first (then
-    /// by name), without the Desktop and Big Picture entries that the top
-    /// bar launches.
+    /// by name), without the Desktop and Big Picture entries that Options
+    /// launches.
     private var shelf: [GameItem] {
-        companion.items.filter { $0.isInstalled && $0.remote?.hidden != true && !store.isModeApp($0.app) }.enumerated().sorted { a, b in
+        recentFirst(companion.items.filter { $0.isInstalled && $0.remote?.hidden != true && !store.isModeApp($0.app) })
+    }
+
+    /// Pinned games (Sunlight's favorites), installed or not, most recently
+    /// played first.
+    private var pinned: [GameItem] {
+        recentFirst(companion.items.filter { $0.remote?.favorite == true && $0.remote?.hidden != true && !store.isModeApp($0.app) })
+    }
+
+    private func recentFirst(_ items: [GameItem]) -> [GameItem] {
+        items.enumerated().sorted { a, b in
             let pa = store.lastPlayed(a.element), pb = store.lastPlayed(b.element)
             return pa != pb ? pa > pb : a.offset < b.offset
         }.map(\.element)
@@ -81,7 +98,17 @@ struct LibraryView: View {
 
     private var featured: GameItem? { shelf.first { companion.isRunning($0) } ?? shelf.first }
 
+    /// The hero shows installed games only: it has a Play button.
     private var heroGame: GameItem? { shelf.first { $0.id == heroID } ?? featured }
+
+    /// The game under the controller's focus on Home.
+    private var focusedGame: GameItem? {
+        switch focus {
+        case .pinned(let i): return pinned.indices.contains(i) ? pinned[i] : nil
+        case .installed(let i): return shelf.indices.contains(i) ? shelf[i] : nil
+        default: return nil
+        }
+    }
 
     private var pcName: String { store.selectedHost?.name ?? "le PC" }
 
@@ -96,17 +123,10 @@ struct LibraryView: View {
             case .home: homeTab
             case .library:
                 GamesView(initialFilter: .all, embedded: true,
-                          hasFocus: focus == .grid && !searchOpen,
-                          onExitTop: { focus = .host })
+                          hasFocus: focus == .grid && !searchOpen)
             case .options: optionsTab
             case .downloads:
-                DownloadsView(hasFocus: focus == .grid && !searchOpen, onExitTop: { focus = .host })
-            }
-            VStack(spacing: 0) {
-                topBar
-                    .padding(.horizontal, 16)
-                    .padding(.top, 6)
-                Spacer(minLength: 0)
+                DownloadsView(hasFocus: focus == .grid && !searchOpen)
             }
             if searchOpen { searchResults.transition(.opacity) }
             VStack(spacing: 10) {
@@ -135,7 +155,7 @@ struct LibraryView: View {
             }
             if let i = args.firstIndex(of: "-MoonshinePick"), i + 1 < args.count, let n = Int(args[i + 1]) {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
-                    if shelf.indices.contains(n) { pick(shelf[n], at: n) }
+                    if shelf.indices.contains(n) { focus = .installed(n) }
                 }
             }
             if args.contains("-MoonshineSwitch") {
@@ -147,144 +167,34 @@ struct LibraryView: View {
             #endif
         }
         .onChange(of: shelf.count) { _, count in
-            if case .game(let i) = focus, i >= count { focus = count > 0 ? .game(count - 1) : defaultFocus(for: tab) }
+            if case .installed(let i) = focus, i >= count { focus = count > 0 ? .installed(count - 1) : defaultFocus(for: tab) }
             if focus == .empty, count > 0 { focus = .featured }
-            if focus == .featured, count == 0 { focus = .empty }
+            if focus == .featured, count == 0 { focus = defaultFocus(for: tab) }
+        }
+        .onChange(of: pinned.count) { _, count in
+            if case .pinned(let i) = focus, i >= count { focus = count > 0 ? .pinned(count - 1) : defaultFocus(for: tab) }
+            if focus == .empty, count > 0 { focus = defaultFocus(for: tab) }
         }
         .onChange(of: store.selectedHostID) { _, _ in heroID = nil; focus = defaultFocus(for: tab) }
         // The companion went away: leave its tab.
         .onChange(of: companion.isConnected) { _, connected in if !connected, tab == .downloads { select(.home) } }
         // With a controller, the hero follows the focused cover.
-        .onChange(of: focus) { _, new in
-            if case .game(let i) = new, shelf.indices.contains(i) { heroID = shelf[i].id }
+        .onChange(of: focus) { _, _ in
+            if let game = focusedGame, game.isInstalled { heroID = game.id }
         }
     }
 
-    // MARK: Top bar
-
-    private var topBar: some View {
-        HStack {
-            Button { router.push(.hosts) } label: {
-                HStack(spacing: 10) {
-                    Circle()
-                        .fill(hostColor)
-                        .frame(width: 9, height: 9)
-                        .shadow(color: hostColor, radius: 5)
-                        .padding(3)
-                        .background(Circle().fill(hostColor.opacity(0.22)))
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(store.selectedHost?.name ?? "Aucun PC")
-                            .font(.system(size: 14, weight: .semibold))
-                            .lineLimit(1)
-                        Text(hostSubtitle)
-                            .font(.system(size: 11))
-                            .foregroundStyle(Color.white.opacity(0.7))
-                            .monospacedDigit()
-                            .lineLimit(1)
-                    }
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 11, weight: .bold))
-                        .opacity(0.7)
-                }
-                .foregroundStyle(Theme.text)
-                .padding(.leading, 9)
-                .padding(.trailing, 14)
-                .frame(height: 46)
-                .glass(Capsule(), tint: focus == .host ? 0.24 : 0.10, border: 0.22)
-                .shadow(color: .black.opacity(0.25), radius: 12, y: 8)
-            }
-            .buttonStyle(.plain)
-            .focusRing(focus == .host, corner: 23, scale: 1.04)
-            .accessibilityLabel("Machine distante : \(store.selectedHost?.name ?? "aucune"), \(hostSubtitle)")
-
-            Spacer(minLength: 12)
-
-            if modeAvailable(.bigPicture) || modeAvailable(.desktop) {
-                HStack(spacing: 2) {
-                    if modeAvailable(.bigPicture) {
-                        modeButton(.bigPicture, symbol: "gamecontroller", label: "Lancer le mode Big Picture", focused: focus == .bigPicture)
-                    }
-                    if modeAvailable(.desktop) {
-                        modeButton(.desktop, symbol: "desktopcomputer", label: "Lancer le mode Desktop", focused: focus == .desktop)
-                    }
-                }
-                .padding(3)
-                .glass(Capsule(), tint: 0.10, border: 0.22)
-                .shadow(color: .black.opacity(0.25), radius: 12, y: 8)
-            }
-        }
-    }
-
-    private var hostColor: Color {
-        guard let host = store.selectedHost else { return Theme.textDim }
-        switch host.state {
-        case .online: return Theme.online
-        case .offline: return Theme.offline
-        default: return Theme.textDim
-        }
-    }
-
-    private var hostSubtitle: String {
-        guard let host = store.selectedHost else { return "Ajouter un PC" }
-        switch host.state {
-        case .online: return host.activeAddress ?? "En ligne"
-        case .offline: return "Hors ligne"
-        default: return "Connexion…"
-        }
-    }
-
-    /// Sunshine's app for a top-bar button, as before Sunlight.
-    private func sunshineApp(_ button: ModeButton) -> TemporaryApp? {
-        button == .bigPicture ? store.bigPictureApp : store.desktopApp
-    }
-
-    /// Hidden when Sunlight lacks the shortcut (no Steam: no Big Picture).
-    private func modeAvailable(_ button: ModeButton) -> Bool {
-        companion.modeTarget(button) != .hidden
-    }
-
-    private func launchMode(_ button: ModeButton) { launcher?.launchMode(button) }
-
-    /// Shown and launchable (the controller skips greyed buttons).
-    private func modeUsable(_ button: ModeButton) -> Bool {
-        switch companion.modeTarget(button) {
-        case .sunlight: return true
-        case .sunshine: return sunshineApp(button) != nil
-        case .hidden: return false
-        }
-    }
-
-    /// Big Picture and Desktop: Sunlight's shortcuts while it is connected
-    /// and lists them, else the Sunshine apps of the same name (greyed when
-    /// the PC has no such app).
-    private func modeButton(_ button: ModeButton, symbol: String, label: String, focused: Bool) -> some View {
-        let unavailable: Bool = {
-            if case .sunshine = companion.modeTarget(button) { return sunshineApp(button) == nil }
-            return false
-        }()
-        return Button { launchMode(button) } label: {
-            Image(systemName: symbol)
-                .font(.system(size: 18, weight: .medium))
-                .foregroundStyle(focused ? Theme.onAccent : Theme.text)
-                .frame(width: 44, height: 44)
-                .background(Circle().fill(focused ? Theme.accent : .clear))
-                .animation(Theme.focusSpring, value: focused)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
-        .comingSoon(unavailable)
-    }
-
-    // MARK: Library tab
+    // MARK: Home tab
 
     private var homeTab: some View {
         GeometryReader { geo in
             let heroHeight = compactHeight ? geo.size.height + geo.safeAreaInsets.top
                                            : min(max(geo.size.height * 0.62, 420), 640)
+            let cols = Self.gridColumns(width: geo.size.width - geo.safeAreaInsets.leading - geo.safeAreaInsets.trailing)
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
-                        if shelf.isEmpty {
+                        if shelf.isEmpty && pinned.isEmpty {
                             emptyState
                                 .frame(maxWidth: .infinity)
                                 .padding(.top, geo.safeAreaInsets.top + 160)
@@ -303,30 +213,51 @@ struct LibraryView: View {
                                                                trailing: geo.safeAreaInsets.trailing),
                                             open: { open(game) }, play: { launcher?.launch(game) })
                                     .id("hero")
+                            } else {
+                                Color.clear.frame(height: geo.safeAreaInsets.top + 20)
                             }
                             Group {
-                            SectionHeader(title: "Installés", detail: "\(shelf.count) jeux",
-                                          focused: focus == .installedHeader) {
-                                select(.library)
-                            }
-                            .padding(.top, 10)
-                            .id("installedHeader")
-                            ScrollView(.horizontal) {
-                                LazyHStack(alignment: .top, spacing: 12) {
-                                    ForEach(Array(shelf.enumerated()), id: \.element.id) { index, app in
-                                        ShelfCover(item: app, running: companion.isRunning(app),
-                                                   label: companion.lastPlayedLabel(app),
-                                                   focused: focus == .game(index),
-                                                   selected: app.id == heroGame?.id)
-                                            .onTapGesture { pick(app, at: index) }
+                                if !pinned.isEmpty {
+                                    SectionHeader(title: "Épinglés", detail: gamesCount(pinned.count))
+                                        .padding(.top, 10)
+                                    ScrollView(.horizontal) {
+                                        LazyHStack(alignment: .top, spacing: 12) {
+                                            ForEach(Array(pinned.enumerated()), id: \.element.id) { index, app in
+                                                ShelfCover(item: app, running: companion.isRunning(app),
+                                                           label: companion.lastPlayedLabel(app),
+                                                           focused: focus == .pinned(index),
+                                                           selected: app.id == heroGame?.id)
+                                                    .id("pinned-\(app.id)")
+                                                    .onTapGesture { pick(app, at: index) }
+                                                    .gameMenu(app)
+                                            }
+                                        }
+                                        .padding(.horizontal, 20)
+                                        .padding(.vertical, 12)
                                     }
+                                    .scrollIndicators(.hidden)
                                 }
-                                .padding(.horizontal, 20)
-                                .padding(.vertical, 12)
+                                if !shelf.isEmpty {
+                                    SectionHeader(title: "Installés", detail: gamesCount(shelf.count)) {
+                                        select(.library)
+                                    }
+                                    .padding(.top, 10)
+                                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: cols),
+                                              alignment: .leading, spacing: 18) {
+                                        ForEach(Array(shelf.enumerated()), id: \.element.id) { index, app in
+                                            GridCover(item: app, running: companion.isRunning(app),
+                                                      label: companion.lastPlayedLabel(app),
+                                                      focused: focus == .installed(index))
+                                                .id("installed-\(app.id)")
+                                                .onTapGesture { focus = .installed(index); open(app) }
+                                                .gameMenu(app)
+                                        }
+                                    }
+                                    .padding(.horizontal, 20)
+                                    .padding(.top, 12)
+                                }
                             }
-                            .scrollIndicators(.hidden)
-
-                            }
+                            .frame(maxWidth: 900, alignment: .leading)
                             .padding(.leading, geo.safeAreaInsets.leading)
                             .padding(.trailing, geo.safeAreaInsets.trailing)
                         }
@@ -338,22 +269,33 @@ struct LibraryView: View {
                 .onChange(of: focus) { _, new in
                     withAnimation(.easeOut(duration: 0.25)) {
                         switch new {
-                        case .game(let i): if shelf.indices.contains(i) { proxy.scrollTo(shelf[i].id, anchor: .center) }
+                        case .pinned(let i): if pinned.indices.contains(i) { proxy.scrollTo("pinned-\(pinned[i].id)", anchor: .center) }
+                        case .installed(let i): if shelf.indices.contains(i) { proxy.scrollTo("installed-\(shelf[i].id)", anchor: .center) }
                         case .featured: proxy.scrollTo("hero", anchor: .top)
-                        case .installedHeader: proxy.scrollTo("installedHeader", anchor: .center)
                         default: break
                         }
                     }
                 }
             }
+            .onAppear { columns = cols }
+            .onChange(of: cols) { _, new in columns = new }
         }
     }
 
-    /// A tap on a cover shows it in the hero; a tap on the cover already
-    /// shown opens its page, like a double click on the Mac.
+    private func gamesCount(_ n: Int) -> String { n == 1 ? "1 jeu" : "\(n) jeux" }
+
+    /// Covers of at least 110 pt, 12 pt apart, inside 20 pt margins (as in
+    /// the Library tab).
+    private static func gridColumns(width: CGFloat) -> Int {
+        max(2, Int((min(width, 900) - 40 + 12) / 122))
+    }
+
+    /// A tap on a pinned cover shows it in the hero; a tap on the cover
+    /// already shown opens its page, like a double click on the Mac. A game
+    /// that is not installed has no Play: its page opens at once.
     private func pick(_ app: GameItem, at index: Int) {
-        focus = .game(index)
-        if heroGame?.id == app.id {
+        focus = .pinned(index)
+        if heroGame?.id == app.id || !app.isInstalled {
             open(app)
         } else {
             withAnimation(.easeOut(duration: 0.25)) { heroID = app.id }
@@ -444,6 +386,7 @@ struct LibraryView: View {
         let host = store.selectedHost
         let key = artwork.apiKey
         let sunshine = SunshineSettingsText()
+        let managedBySunlight = host.map { companion.servesArtwork(hostID: $0.uuid) } ?? false
         return [
             OptionRow(title: "Machine par défaut",
                       value: host.map { [$0.name, $0.activeAddress].compactMap { $0 }.joined(separator: " · ") } ?? "Aucune",
@@ -452,11 +395,13 @@ struct LibraryView: View {
                       action: { router.push(.bitrate(hostID: nil, appID: nil)) }),
             OptionRow(title: "Qualité du stream", value: "\(prefs.resolutionLabel) · \(prefs.framerate) i/s",
                       action: { router.push(.settings) }),
-            // SteamGridDB: for PCs that only have Sunshine.
+            // SteamGridDB: for PCs that only have Sunshine. Greyed while the
+            // PC's Sunlight serves the artwork.
             OptionRow(title: sunshine.title,
-                      value: sunshine.rowValue(managedBySunlight: host.map { companion.servesArtwork(hostID: $0.uuid) } ?? false,
+                      value: sunshine.rowValue(managedBySunlight: managedBySunlight,
                                                keySuffix: key.isEmpty ? nil : String(key.suffix(4))),
-                      action: { router.push(.sunshine) }),
+                      action: managedBySunlight ? nil : { router.push(.sunshine) },
+                      soon: managedBySunlight),
             OptionRow(title: "Sunlight", value: companionLabel, action: { router.push(.companion) }),
             OptionRow(title: "Actualisation", value: "Toutes les 5 min", soon: true),
             OptionRow(title: "Wake-on-LAN", value: "Activé", soon: true),
@@ -465,9 +410,122 @@ struct LibraryView: View {
 
     private var focusableOptions: [Int] { optionRows.indices.filter { optionRows[$0].action != nil } }
 
+    /// Sunshine's app for Big Picture or Desktop, as before Sunlight.
+    private func sunshineApp(_ button: ModeButton) -> TemporaryApp? {
+        button == .bigPicture ? store.bigPictureApp : store.desktopApp
+    }
+
+    /// Hidden when Sunlight lacks the shortcut (no Steam: no Big Picture).
+    private func modeAvailable(_ button: ModeButton) -> Bool {
+        companion.modeTarget(button) != .hidden
+    }
+
+    /// Big Picture and Desktop: Sunlight's shortcuts while it is connected
+    /// and lists them, else the Sunshine apps of the same name (greyed when
+    /// the PC has no such app).
+    private func modeUsable(_ button: ModeButton) -> Bool {
+        switch companion.modeTarget(button) {
+        case .sunlight: return true
+        case .sunshine: return sunshineApp(button) != nil
+        case .hidden: return false
+        }
+    }
+
+    private func launchMode(_ button: ModeButton) { launcher?.launchMode(button) }
+
+    // MARK: Top of Options: the PC, Big Picture, Desktop
+
+    private var topBar: some View {
+        HStack {
+            Button { focus = .host; router.push(.hosts) } label: {
+                HStack(spacing: 10) {
+                    Circle()
+                        .fill(hostColor)
+                        .frame(width: 9, height: 9)
+                        .shadow(color: hostColor, radius: 5)
+                        .padding(3)
+                        .background(Circle().fill(hostColor.opacity(0.22)))
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(store.selectedHost?.name ?? "Aucun PC")
+                            .font(.system(size: 14, weight: .semibold))
+                            .lineLimit(1)
+                        Text(hostSubtitle)
+                            .font(.system(size: 11))
+                            .foregroundStyle(Color.white.opacity(0.7))
+                            .monospacedDigit()
+                            .lineLimit(1)
+                    }
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 11, weight: .bold))
+                        .opacity(0.7)
+                }
+                .foregroundStyle(Theme.text)
+                .padding(.leading, 9)
+                .padding(.trailing, 14)
+                .frame(height: 46)
+                .glass(Capsule(), tint: focus == .host ? 0.24 : 0.10, border: 0.22)
+                .shadow(color: .black.opacity(0.25), radius: 12, y: 8)
+            }
+            .buttonStyle(.plain)
+            .focusRing(focus == .host, corner: 23, scale: 1.04)
+            .accessibilityLabel("Machine distante : \(store.selectedHost?.name ?? "aucune"), \(hostSubtitle)")
+
+            Spacer(minLength: 12)
+
+            if modeAvailable(.bigPicture) || modeAvailable(.desktop) {
+                HStack(spacing: 2) {
+                    if modeAvailable(.bigPicture) {
+                        modeButton(.bigPicture, symbol: "gamecontroller", label: "Lancer le mode Big Picture", focused: focus == .bigPicture)
+                    }
+                    if modeAvailable(.desktop) {
+                        modeButton(.desktop, symbol: "desktopcomputer", label: "Lancer le mode Desktop", focused: focus == .desktop)
+                    }
+                }
+                .padding(3)
+                .glass(Capsule(), tint: 0.10, border: 0.22)
+                .shadow(color: .black.opacity(0.25), radius: 12, y: 8)
+            }
+        }
+    }
+
+    private var hostColor: Color {
+        guard let host = store.selectedHost else { return Theme.textDim }
+        switch host.state {
+        case .online: return Theme.online
+        case .offline: return Theme.offline
+        default: return Theme.textDim
+        }
+    }
+
+    private var hostSubtitle: String {
+        guard let host = store.selectedHost else { return "Ajouter un PC" }
+        switch host.state {
+        case .online: return host.activeAddress ?? "En ligne"
+        case .offline: return "Hors ligne"
+        default: return "Connexion…"
+        }
+    }
+
+    /// Greyed when the PC has no Sunshine app for it (without Sunlight).
+    private func modeButton(_ button: ModeButton, symbol: String, label: String, focused: Bool) -> some View {
+        Button { launchMode(button) } label: {
+            Image(systemName: symbol)
+                .font(.system(size: 18, weight: .medium))
+                .foregroundStyle(focused ? Theme.onAccent : Theme.text)
+                .frame(width: 44, height: 44)
+                .background(Circle().fill(focused ? Theme.accent : .clear))
+                .animation(Theme.focusSpring, value: focused)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .comingSoon(!modeUsable(button))
+    }
+
     private var optionsTab: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
+                topBar
+                    .padding(.bottom, 18)
                 LargeTitle("Options")
                 let rows = optionRows
                 GlassList {
@@ -500,7 +558,7 @@ struct LibraryView: View {
                     .padding(.top, 16)
             }
             .padding(.horizontal, 20)
-            .padding(.top, 70)
+            .padding(.top, 16)
             .padding(.bottom, 130)
         }
         .scrollIndicators(.hidden)
@@ -555,6 +613,7 @@ struct LibraryView: View {
                         ForEach(Array(list.enumerated()), id: \.element.id) { index, app in
                             Button { open(app) } label: { resultRow(app, focused: focus == .result(index)) }
                                 .buttonStyle(.plain)
+                                .gameMenu(app)
                         }
                         if list.isEmpty {
                             Text("Aucun jeu ne correspond sur \(pcName).")
@@ -565,7 +624,7 @@ struct LibraryView: View {
                         }
                     }
                     .padding(.horizontal, 16)
-                    .padding(.top, 70)
+                    .padding(.top, 16)
                     .padding(.bottom, 130)
                 }
                 .scrollIndicators(.hidden)
@@ -710,7 +769,10 @@ struct LibraryView: View {
 
     private func defaultFocus(for tab: HomeTab) -> HomeFocus {
         switch tab {
-        case .home: return shelf.isEmpty ? .empty : .featured
+        case .home:
+            if heroGame != nil { return .featured }
+            if !pinned.isEmpty { return .pinned(0) }
+            return shelf.isEmpty ? .empty : .installed(0)
         case .library: return .grid
         case .options: return focusableOptions.first.map { .option($0) } ?? .refresh
         case .downloads: return .grid
@@ -744,13 +806,61 @@ struct LibraryView: View {
         }
     }
 
+    private func handleHome(_ button: PadButton) {
+        let cols = max(columns, 1)
+        /// The first row above the installed grid.
+        let aboveGrid: HomeFocus? = !pinned.isEmpty ? .pinned(0) : (heroGame != nil ? .featured : nil)
+        switch focus {
+        case .empty:
+            if button == .a { runEmptyAction() }
+        case .featured:
+            switch button {
+            case .down:
+                if !pinned.isEmpty { focus = .pinned(0) } else if !shelf.isEmpty { focus = .installed(0) }
+            case .a, .x: if let game = heroGame { launcher?.launch(game) }
+            default: break
+            }
+        case .pinned(let i):
+            switch button {
+            case .left: focus = .pinned(max(i - 1, 0))
+            case .right: focus = .pinned(min(i + 1, pinned.count - 1))
+            case .up: if heroGame != nil { focus = .featured }
+            case .down: if !shelf.isEmpty { focus = .installed(min(i, cols - 1, shelf.count - 1)) }
+            case .a: if pinned.indices.contains(i) { open(pinned[i]) }
+            case .x: if pinned.indices.contains(i), pinned[i].isInstalled { launcher?.launch(pinned[i]) }
+            default: break
+            }
+        case .installed(let i):
+            switch button {
+            case .left: focus = .installed(max(i - 1, 0))
+            case .right: focus = .installed(min(i + 1, shelf.count - 1))
+            case .up:
+                if i - cols >= 0 {
+                    focus = .installed(i - cols)
+                } else if case .pinned = aboveGrid {
+                    focus = .pinned(min(i, pinned.count - 1))
+                } else if let aboveGrid {
+                    focus = aboveGrid
+                }
+            case .down:
+                if i + cols < shelf.count { focus = .installed(i + cols) }
+                else if i / cols < (shelf.count - 1) / cols { focus = .installed(shelf.count - 1) }
+            case .a: if shelf.indices.contains(i) { open(shelf[i]) }
+            case .x: if shelf.indices.contains(i) { launcher?.launch(shelf[i]) }
+            default: break
+            }
+        default:
+            focus = defaultFocus(for: .home)
+        }
+    }
+
     private func handleTopBar(_ button: PadButton) {
         let order: [HomeFocus] = [.host] + (modeUsable(.bigPicture) ? [.bigPicture] : []) + (modeUsable(.desktop) ? [.desktop] : [])
         let i = order.firstIndex(of: focus) ?? 0
         switch button {
         case .left: focus = order[max(i - 1, 0)]
         case .right: focus = order[min(i + 1, order.count - 1)]
-        case .down: focus = defaultFocus(for: tab)
+        case .down: focus = defaultFocus(for: .options)
         case .a:
             switch focus {
             case .bigPicture: launchMode(.bigPicture)
@@ -758,39 +868,6 @@ struct LibraryView: View {
             default: router.push(.hosts)
             }
         default: break
-        }
-    }
-
-    private func handleHome(_ button: PadButton) {
-        switch focus {
-        case .empty:
-            if button == .up { focus = .host }
-            if button == .a { runEmptyAction() }
-        case .featured:
-            switch button {
-            case .up: focus = .host
-            case .down: if !shelf.isEmpty { focus = .installedHeader }
-            case .a, .x: if let game = heroGame { launcher?.launch(game) }
-            default: break
-            }
-        case .installedHeader:
-            switch button {
-            case .up: focus = .featured
-            case .down: if !shelf.isEmpty { focus = .game(0) }
-            case .a: select(.library)
-            default: break
-            }
-        case .game(let i):
-            switch button {
-            case .left: focus = .game(max(i - 1, 0))
-            case .right: focus = .game(min(i + 1, shelf.count - 1))
-            case .up: focus = .installedHeader
-            case .a: if shelf.indices.contains(i) { open(shelf[i]) }
-            case .x: if shelf.indices.contains(i) { launcher?.launch(shelf[i]) }
-            default: break
-            }
-        default:
-            focus = defaultFocus(for: .home)
         }
     }
 
@@ -912,7 +989,7 @@ struct LibraryHero: View {
                     .onTapGesture(perform: open)
                 Spacer(minLength: 0)
             }
-            // Dark under the status bar and the top bar.
+            // Dark under the status bar.
             LinearGradient(colors: [Theme.background.opacity(0.75), Theme.background.opacity(0)],
                            startPoint: .top, endPoint: .bottom)
                 .frame(height: 150)
@@ -936,16 +1013,6 @@ struct LibraryHero: View {
                 .frame(maxWidth: 640, alignment: .leading)
                 .padding(.leading, insets.leading)
                 .padding(.bottom, insets.bottom)
-
-            if hero != nil, artwork.heroIsFromSteamGridDB(item, companion: companion) {
-                Text("Artwork · SteamGridDB")
-                    .font(.system(size: 10))
-                    .foregroundStyle(Color.white.opacity(0.5))
-                    .padding(.trailing, 14 + insets.trailing)
-                    .padding(.bottom, 14 + max(insets.bottom - 12, 0))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                    .allowsHitTesting(false)
-            }
         }
         .frame(height: height)
         .frame(maxWidth: .infinity)
@@ -1038,7 +1105,7 @@ struct LibraryHero: View {
     }
 }
 
-/// A 2:3 cover in the "Installés" row, with the last session under it.
+/// A 2:3 cover in the "Épinglés" row, with the last session under it.
 struct ShelfCover: View {
     let item: GameItem
     let running: Bool
@@ -1129,19 +1196,20 @@ extension HostStore {
         return text.prefix(1).uppercased() + text.dropFirst()
     }
 
-    /// Sunshine's "Steam Big Picture" app, launched from the top bar.
+    /// Sunshine's "Steam Big Picture" app, launched from Options.
     var bigPictureApp: TemporaryApp? {
         games.first { ($0.name ?? "").lowercased().contains("big picture") }
     }
 
-    /// Sunshine's "Desktop" app, launched from the top bar.
+    /// Sunshine's "Desktop" app, launched from Options.
     var desktopApp: TemporaryApp? {
         games.first { ["desktop", "bureau"].contains(($0.name ?? "").lowercased()) }
     }
 
+    /// Desktop and Big Picture, by name: never in a game list.
     func isModeApp(_ app: TemporaryApp?) -> Bool {
         guard let app else { return false }
-        return app === bigPictureApp || app === desktopApp
+        return HostStore.isModeApp(named: app.name)
     }
 }
 

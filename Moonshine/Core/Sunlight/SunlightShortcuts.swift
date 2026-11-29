@@ -2,7 +2,7 @@
 //  SunlightShortcuts.swift
 //  Moonshine
 //
-//  Desktop and Steam Big Picture, the top-bar buttons. With a Sunlight
+//  Desktop and Steam Big Picture, the buttons at the top of Options. With a Sunlight
 //  that lists "shortcuts", they launch its shortcuts (provider "system")
 //  like any Sunlight game; otherwise Sunshine's own apps, as before.
 //  Shortcuts are never part of a game list. Kept apart from the app so it
@@ -53,9 +53,19 @@ enum SunlightShortcuts {
         return shortcuts
     }
 
-    /// Games only: shortcuts never appear in the library, Home or any list
-    /// (GET /v1/games leaves them out already; this is the safety net).
+    /// Desktop and Steam Big Picture by name ("Bureau" in French): what
+    /// Sunshine calls its mode apps, and what a Sunlight that imports
+    /// Sunshine's apps lists as plain games.
+    static func isModeName(_ name: String?) -> Bool {
+        let n = (name ?? "").trimmingCharacters(in: .whitespaces).lowercased()
+        return n.contains("big picture") || n == "desktop" || n == "bureau"
+    }
+
+    /// Games only: shortcuts never appear in the library, Home or any list.
+    /// GET /v1/games leaves them out already; this is the safety net, also
+    /// for the `system` provider and for Desktop and Big Picture listed as
+    /// games (a custom entry copied from Sunshine, without "kind").
     static func games(_ list: [SunlightGame]) -> [SunlightGame] {
-        list.filter { !$0.isShortcut }
+        list.filter { !$0.isShortcut && $0.provider != provider && !isModeName($0.name) }
     }
 }

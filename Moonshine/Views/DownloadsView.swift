@@ -9,10 +9,8 @@
 import SwiftUI
 
 struct DownloadsView: View {
-    /// False while the home's top bar has the controller.
+    /// False while the home's search has the controller.
     var hasFocus = true
-    /// Up from the first row: back to the home's top bar.
-    var onExitTop: (() -> Void)? = nil
 
     @EnvironmentObject private var store: HostStore
     @EnvironmentObject private var router: Router
@@ -73,7 +71,7 @@ struct DownloadsView: View {
                 }
                 .foregroundStyle(Theme.text)
                 .padding(.horizontal, 20)
-                .padding(.top, 70)
+                .padding(.top, 16)
                 .padding(.bottom, 130)
                 .frame(maxWidth: 720)
                 .frame(maxWidth: .infinity)
@@ -176,7 +174,7 @@ struct DownloadsView: View {
     private func handle(_ button: PadButton) {
         guard hasFocus else { return }
         switch button {
-        case .up: if focus == 0 { onExitTop?() } else { focus -= 1 }
+        case .up: focus = max(focus - 1, 0)
         case .down: focus = step(focus, by: 1, count: downloads.count)
         case .a: if downloads.indices.contains(focus) { open(downloads[focus]) }
         default: break

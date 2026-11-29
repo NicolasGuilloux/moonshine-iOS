@@ -12,10 +12,10 @@
 import SwiftUI
 
 private enum GameAction: Hashable {
-    case play, quit, install, cancel, pause, resume, update, bitrate, favorite, hide, uninstall
+    case play, quit, install, cancel, pause, resume, update, bitrate, uninstall
 
     /// Rows of the "Réglages du jeu" section.
-    var isSetting: Bool { [.bitrate, .favorite, .hide, .uninstall].contains(self) }
+    var isSetting: Bool { [.bitrate, .uninstall].contains(self) }
 }
 
 struct GameDetailView: View {
@@ -63,7 +63,6 @@ struct GameDetailView: View {
             }
         }
         if item.isInstalled { list.append(.bitrate) }
-        if remote, companion.supports("marks") { list += [.favorite, .hide] }
         if remote, item.isInstalled, state != .uninstalling, caps?.install == true { list.append(.uninstall) }
         return list
     }
@@ -143,7 +142,7 @@ struct GameDetailView: View {
                 }
             }
             title(item)
-            Text(metaLine(item, pcName: pcName))
+            Text(metaLine(item))
                 .font(.system(size: 13.5))
                 .foregroundStyle(Color.white.opacity(0.78))
 
@@ -164,7 +163,7 @@ struct GameDetailView: View {
                 }
                 unsupportedActions(item)
                 if item.remote != nil, !item.isInstalled, !item.state.isActive, caps?.install != true {
-                    Text("Sunlight ne sait pas installer les jeux de ce fournisseur.")
+                    Text("Les jeux de ce fournisseur ne s'installent pas à distance.")
                         .font(.system(size: 13)).foregroundStyle(Theme.textDim)
                 }
             }
@@ -198,18 +197,6 @@ struct GameDetailView: View {
 
             infoList(item)
                 .padding(.top, 6)
-
-            if artwork.usesOwnSteamGridDB(for: item, companion: companion) && item.remote?.artwork?.isEmpty != false {
-                Text("Artworks · SteamGridDB")
-                    .font(.system(size: 11))
-                    .foregroundStyle(Color.white.opacity(0.55))
-                    .padding(.top, 2)
-            } else if let source = details?.source, !source.isEmpty {
-                Text("Infos · \(sourceLabel(source))")
-                    .font(.system(size: 11))
-                    .foregroundStyle(Color.white.opacity(0.55))
-                    .padding(.top, 2)
-            }
         }
         .foregroundStyle(Theme.text)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -244,8 +231,8 @@ struct GameDetailView: View {
         }
     }
 
-    private func metaLine(_ item: GameItem, pcName: String) -> String {
-        var parts: [String] = [pcName]
+    private func metaLine(_ item: GameItem) -> String {
+        var parts: [String] = []
         if let year = details?.year { parts.append(String(year)) }
         if item.app?.hdrSupported == true { parts.append("HDR") }
         if let rating = details?.metacritic?.score, rating > 0 { parts.append("Metacritic \(rating)") }
@@ -385,14 +372,13 @@ struct GameDetailView: View {
                     .foregroundStyle(Color.white.opacity(0.82))
                     .onTapGesture { withAnimation { expanded.toggle() } }
             } else if item.remote != nil {
-                Text(companion.isConnected ? "Sunlight n'a pas encore de description pour ce jeu." : "Description indisponible hors connexion.")
+                Text(companion.isConnected ? "Pas encore de description pour ce jeu." : "Description indisponible hors connexion.")
                     .font(.system(size: 15))
                     .foregroundStyle(Theme.textDim)
             } else {
-                Text("La description, les genres et les infos du jeu viennent de Sunlight, le compagnon de Moonshine sur le PC.")
+                Text("Pas de description pour ce jeu.")
                     .font(.system(size: 15))
-                    .lineSpacing(4)
-                    .foregroundStyle(Color.white.opacity(0.82))
+                    .foregroundStyle(Theme.textDim)
             }
             FlowChips(labels: labels.isEmpty && item.remote == nil ? ["Genre", "Modes", "Tags"] : labels)
                 .padding(.top, 4)
@@ -417,13 +403,10 @@ struct GameDetailView: View {
     }
 
     private func infoList(_ item: GameItem) -> some View {
-        let host = store.hosts.first { $0.uuid == hostID }
         let modes = (details?.features ?? item.remote?.tags ?? [])
             .filter { ["solo", "single", "multi", "coop", "co-op", "coopération", "joueur", "player", "pvp", "online"]
                 .contains(where: $0.lowercased().contains) }
-        var rows: [(String, String?)] = [
-            ("Machine", [host?.name, host?.activeAddress].compactMap { $0 }.joined(separator: " · ")),
-        ]
+        var rows: [(String, String?)] = []
         if let app = item.app { rows.append(("HDR", app.hdrSupported ? "Pris en charge" : "Non")) }
         rows += [
             ("Développeur", details?.developers?.joined(separator: ", ").nonEmpty),
@@ -462,17 +445,6 @@ struct GameDetailView: View {
         }
     }
 
-    private func sourceLabel(_ source: String) -> String {
-        source.split(separator: "+").map { part -> String in
-            switch part {
-            case "steam-store": return "Steam"
-            case "igdb": return "IGDB"
-            case "custom": return "Sunlight"
-            default: return String(part)
-            }
-        }.joined(separator: ", ")
-    }
-
     // MARK: Actions
 
     @ViewBuilder
@@ -507,18 +479,6 @@ struct GameDetailView: View {
                     if working { ProgressView().tint(Theme.offline) }
                 }
                 .onTapGesture { focus = index; activate(.uninstall, item: item) }
-            case .favorite:
-                MenuRow(symbol: item.remote?.favorite == true ? "star.fill" : "star", title: "Favori",
-                        subtitle: "Partagé avec tous les appareils de ce PC", focused: focused) {
-                    ToggleBadge(on: item.remote?.favorite == true)
-                }
-                .onTapGesture { focus = index; activate(.favorite, item: item) }
-            case .hide:
-                MenuRow(symbol: item.remote?.hidden == true ? "eye.slash.fill" : "eye.slash", title: "Masquer de la bibliothèque",
-                        subtitle: item.remote?.hidden == true ? "Visible dans le filtre « Masqués »" : nil, focused: focused) {
-                    ToggleBadge(on: item.remote?.hidden == true)
-                }
-                .onTapGesture { focus = index; activate(.hide, item: item) }
             case .bitrate:
                 let kbps = prefs.gameBitrate(hostID: hostID, appID: appID)
                 MenuRow(symbol: "speedometer", title: "Débit pour ce jeu",
@@ -604,8 +564,6 @@ struct GameDetailView: View {
         case .resume: companion.resume(item)
         case .update: companion.update(item)
         case .uninstall: companion.uninstall(item)
-        case .favorite: companion.setFavorite(item, item.remote?.favorite != true)
-        case .hide: companion.setHidden(item, item.remote?.hidden != true)
         case .bitrate:
             router.push(.bitrate(hostID: hostID, appID: appID))
         }

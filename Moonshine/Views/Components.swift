@@ -313,10 +313,35 @@ extension ArtworkStore {
         guard usesOwnSteamGridDB(for: item, companion: companion) else { return nil }
         return image(kind, for: item.name)
     }
+}
 
-    /// True when the hero of `item` comes from Moonshine's SteamGridDB key.
-    func heroIsFromSteamGridDB(_ item: GameItem, companion: CompanionStore) -> Bool {
-        usesOwnSteamGridDB(for: item, companion: companion)
-            && (item.remote?.artwork?.hero ?? "").isEmpty && image(.hero, for: item.name) != nil
+/// Long press on a game: pin it to Home, or hide it from the library.
+/// Sunlight keeps both marks for every device of the PC; without Sunlight's
+/// marks, no menu.
+private struct GameMenu: ViewModifier {
+    let item: GameItem
+    @EnvironmentObject private var companion: CompanionStore
+
+    func body(content: Content) -> some View {
+        if item.remote != nil, companion.supports("marks") {
+            let pinned = item.remote?.favorite == true
+            let hidden = item.remote?.hidden == true
+            content.contextMenu {
+                Button { companion.setFavorite(item, !pinned) } label: {
+                    Label(pinned ? "Désépingler" : "Épingler", systemImage: pinned ? "pin.slash" : "pin")
+                }
+                Button { companion.setHidden(item, !hidden) } label: {
+                    Label(hidden ? "Afficher dans la bibliothèque" : "Masquer de la bibliothèque",
+                          systemImage: hidden ? "eye" : "eye.slash")
+                }
+            }
+        } else {
+            content
+        }
     }
+}
+
+extension View {
+    /// The long-press menu of a game: pin, hide.
+    func gameMenu(_ item: GameItem) -> some View { modifier(GameMenu(item: item)) }
 }

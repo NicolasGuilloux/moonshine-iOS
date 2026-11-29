@@ -54,6 +54,21 @@ final class SunlightShortcutsTests: XCTestCase {
         XCTAssertEqual(SunlightShortcuts.games(decoded).map(\.name), ["Celeste", "Hades"])
     }
 
+    func testModesListedAsGamesAreExcluded() {
+        // A Sunlight that copies Sunshine's apps as custom games, without "kind".
+        let list = [
+            SunlightGame(provider: "custom", id: "desktop", name: "Desktop", installed: true),
+            SunlightGame(provider: "custom", id: "steam-big-picture", name: "Steam Big Picture", installed: true),
+            SunlightGame(provider: "custom", id: "bureau", name: "Bureau", installed: true),
+            SunlightGame(provider: "system", id: "other", name: "Autre", installed: true),
+            SunlightGame(provider: "custom", id: "zelda", name: "Zelda", installed: true),
+            SunlightGame(provider: "steam", id: "1", name: "Desktop Dungeons", installed: true),
+        ]
+        XCTAssertEqual(SunlightShortcuts.games(list).map(\.name), ["Zelda", "Desktop Dungeons"])
+        XCTAssertTrue(SunlightShortcuts.isModeName(" desktop "))
+        XCTAssertFalse(SunlightShortcuts.isModeName(nil))
+    }
+
     func testShortcutsResponse() throws {
         let response = try SunlightJSON.decoder().decode(SunlightShortcutsResponse.self, from: Data("""
         {"shortcuts": [{"provider": "system", "id": "steam-bigpicture", "name": "Steam Big Picture", "kind": "shortcut",

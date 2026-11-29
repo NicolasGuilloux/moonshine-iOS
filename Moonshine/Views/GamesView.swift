@@ -18,14 +18,14 @@ enum GameFilter: CaseIterable, Hashable {
         case .all: return "Tous"
         case .installed: return "Installés"
         case .installable: return "À installer"
-        case .favorites: return "Favoris"
+        case .favorites: return "Épinglés"
         case .running: return "En cours"
         case .neverPlayed: return "Jamais lancés"
         case .hidden: return "Masqués"
         }
     }
 
-    /// "À installer" needs Sunlight; "Favoris" and "Masqués" its marks.
+    /// "À installer" needs Sunlight; "Épinglés" and "Masqués" its marks.
     func isAvailable(companion: Bool, marks: Bool) -> Bool {
         switch self {
         case .installable: return companion
@@ -45,13 +45,11 @@ private enum GamesFocus: Hashable {
 
 struct GamesView: View {
     let initialFilter: GameFilter
-    /// In the home's Library tab: no back button, room for the home's top
-    /// and tab bars, and the home keeps L1/R1, Y, Menu and B.
+    /// In the home's Library tab: no back button, room for the home's tab
+    /// bar, and the home keeps L1/R1, Y, Menu and B.
     var embedded = false
-    /// Embedded: false while the home's top bar has the controller.
+    /// Embedded: false while the home's search has the controller.
     var hasFocus = true
-    /// Embedded: up from the filters, back to the home's top bar.
-    var onExitTop: (() -> Void)? = nil
 
     @EnvironmentObject private var store: HostStore
     @EnvironmentObject private var router: Router
@@ -78,7 +76,7 @@ struct GamesView: View {
     private var filters: [GameFilter] { shownFilters.filter { $0.isAvailable(companion: companion.librarySource == .sunlight, marks: marks) } }
     private var pcName: String { store.selectedHost?.name ?? "le PC" }
 
-    /// The PC's games by name, without Desktop and Big Picture (top bar modes).
+    /// The PC's games by name, without Desktop and Big Picture (in Options).
     private var allGames: [GameItem] {
         companion.items.filter { !store.isModeApp($0.app) }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
@@ -163,13 +161,14 @@ struct GamesView: View {
                                                   label: companion.lastPlayedLabel(item),
                                                   focused: hasFocus && focus == .game(index))
                                             .onTapGesture { focus = .game(index); open(item) }
+                                            .gameMenu(item)
                                     }
                                 }
                                 .padding(.horizontal, 20)
                                 .padding(.top, 18)
                             }
                         }
-                        .padding(.top, embedded ? 70 : 6)
+                        .padding(.top, embedded ? 16 : 6)
                         .padding(.bottom, embedded ? 130 : 60)
                         .frame(maxWidth: 900)
                         .frame(maxWidth: .infinity)
@@ -231,7 +230,7 @@ struct GamesView: View {
         case .running: return "Aucun jeu en cours sur \(pcName)."
         case .neverPlayed: return "Tu as déjà lancé tous les jeux de \(pcName)."
         case .installable: return "Tous tes jeux sont installés sur \(pcName)."
-        case .favorites: return "Aucun favori : ajoute-en depuis la page d'un jeu."
+        case .favorites: return "Aucun jeu épinglé : reste appuyé sur un jeu pour l'épingler."
         case .hidden: return "Aucun jeu masqué."
         default:
             if companion.isLoading || companion.librarySource == .waiting { return "Chargement de la bibliothèque…" }
@@ -349,8 +348,6 @@ struct GamesView: View {
         guard hasFocus else { return }
         switch button {
         case .l1, .r1, .y, .menu, .options, .b: return   // the home's
-        case .up:
-            if case .filter = focus { onExitTop?(); return }
         default: break
         }
         handle(button)

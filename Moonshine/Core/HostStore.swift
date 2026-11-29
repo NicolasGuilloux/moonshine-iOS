@@ -324,8 +324,7 @@ final class HostStore: NSObject, ObservableObject {
 
     /// Desktop and Steam Big Picture: modes, closed without asking.
     static func isModeApp(named name: String?) -> Bool {
-        let n = (name ?? "").lowercased()
-        return n.contains("big picture") || n == "desktop" || n == "bureau"
+        SunlightShortcuts.isModeName(name)
     }
 
     func isRunning(_ app: TemporaryApp) -> Bool {

@@ -85,12 +85,14 @@ Without it, Moonshine works as before, with Sunshine's apps only.
   Moonshine streams the Sunshine app Sunlight names (`Sunlight` by
   default), even when Sunshine also has an app of that name. Sunshine's
   app list is still fetched for that.
-- **Desktop and Big Picture.** With a Sunlight that lists `shortcuts`, the
-  top-bar buttons launch its shortcuts (`GET /v1/shortcuts`, provider
+- **Desktop and Big Picture.** Buttons at the top of the Options tab, next
+  to the PC button (Home shows neither). With a Sunlight that lists
+  `shortcuts`, the buttons launch its shortcuts (`GET /v1/shortcuts`, provider
   `system`: `desktop`, `steam-bigpicture`) like a Sunlight game, and a
   button is hidden when its shortcut is missing (no Steam: no Big Picture).
   A running shortcut is closed without asking before another launch.
-  Shortcuts (`"kind": "shortcut"`) never appear in a game list. Without
+  Shortcuts (`"kind": "shortcut"`, provider `system`) and entries named
+  Desktop, Bureau or Big Picture never appear in a game list. Without
   Sunlight, or with an older one, the buttons use Sunshine's Desktop and
   Big Picture apps.
 - **Artwork.** Sunlight serves the artwork and metadata (SteamGridDB is
@@ -98,6 +100,9 @@ Without it, Moonshine works as before, with Sunshine's apps only.
   (Options, Sunshine), is for PCs that only have Sunshine: the page is
   greyed out and the app's own lookups stop while the PC's Sunlight is
   connected.
+- **Pinned and hidden games.** Home shows the pinned games (Sunlight's
+  favorites) in a row, then every installed game in a grid. A long press on
+  a game pins it or hides it from the library (needs `marks`).
 - **Optional features.** Cancel, unpair, play history, favorites and hidden
   games, disk space and launch options are used only when `/v1/info` lists
   them in `features`, and actions a provider cannot do (pause, update for
