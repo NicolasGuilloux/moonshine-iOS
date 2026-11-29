@@ -29,6 +29,9 @@ struct GameDetailView: View {
     @EnvironmentObject private var router: Router
     @EnvironmentObject private var artwork: ArtworkStore
     @EnvironmentObject private var companion: CompanionStore
+    @AppStorage(LibraryHero.styleKey) private var heroStyle = LibraryHero.Style.smart.rawValue
+    /// The screen is taller than wide ("Jaquette sans logo" applies there only).
+    @SwiftUI.State private var portrait = true
     @Environment(\.launcher) private var launcher
 
     @SwiftUI.State private var focus = 0
@@ -98,6 +101,7 @@ struct GameDetailView: View {
                 .padding(.leading, 16)
                 .padding(.top, 6)
         }
+        .onGeometryChange(for: Bool.self, of: { $0.size.width < $0.size.height }) { portrait = $0 }
         .onPad(route, perform: handle)
         .onAppear { if let key = item?.key { companion.loadDetails(key) } }
         .onChange(of: actions) { old, new in
@@ -120,10 +124,16 @@ struct GameDetailView: View {
 
     private func hero(_ item: GameItem) -> some View {
         let _ = (store.artVersion, artwork.version)
+        // Options, "Image des jeux" set to "Jaquette sans logo": in
+        // portrait, the cover without its logo here too, when the game has
+        // one. In landscape the hero stays (a cover would be cut to a band).
+        let clean = portrait && LibraryHero.style(stored: heroStyle) == .cover
+            ? artwork.logoFreeCover(for: item, companion: companion).flatMap { $0.source == .clean ? $0.image : nil }
+            : nil
         return ZStack {
             // The logo (or name) sits over the art: without a hero, the
             // cover without its logo.
-            if let image = store.backdrop(for: item, artwork: artwork, companion: companion, logoFree: true) {
+            if let image = clean ?? store.backdrop(for: item, artwork: artwork, companion: companion, logoFree: true) {
                 FocusedFill(image: image)
                     .saturation(item.isInstalled || item.state.isActive ? 1 : 0.4)
             } else {

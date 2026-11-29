@@ -106,10 +106,11 @@ Without it, Moonshine works as before, with Sunshine's apps only.
     game page's header and Home's hero (both only without a hero). Grids,
     rows and lists keep the regular cover, as Moonshine's own SteamGridDB
     lookups do.
-  - Options, "Image de l'accueil": "Fond du jeu" (the hero, by default) or
-    "Jaquette sans logo": Home's hero then shows the cover without its
-    logo, framed on its subject, under the app's logo. A game without
-    `portrait_clean` keeps its hero. Kept on the device.
+  - Options, "Image des jeux": "Fond du jeu" (the hero, by default) or
+    "Jaquette sans logo": in portrait, Home's hero and the game page's
+    header then show the cover without its logo, framed on its subject,
+    under the app's logo. Landscape keeps the hero, and so does a game
+    without `portrait_clean`. Kept on the device.
 - **Pinned and hidden games.** Home shows the pinned games (Sunlight's
   favorites) in a row, then every installed game in a grid. A long press on
   a game pins it or hides it from the library (needs `marks`).

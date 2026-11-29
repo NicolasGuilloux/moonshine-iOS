@@ -239,6 +239,7 @@ struct LibraryView: View {
                                             insets: EdgeInsets(top: 0, leading: geo.safeAreaInsets.leading,
                                                                bottom: compactHeight ? 84 : 12,
                                                                trailing: geo.safeAreaInsets.trailing),
+                                            portrait: geo.size.width < geo.size.height,
                                             open: { open(game) }, play: button.action)
                                     .id("hero")
                             } else {
@@ -422,9 +423,10 @@ struct LibraryView: View {
                       action: { router.push(.bitrate(hostID: nil, appID: nil)) }),
             OptionRow(title: "Qualité du stream", value: "\(prefs.resolutionLabel) · \(prefs.framerate) i/s",
                       action: { router.push(.settings) }),
-            // Home's hero: the game's background, or its cover without the
-            // logo (Sunlight's portrait_clean) when it has one.
-            OptionRow(title: "Image de l'accueil",
+            // Home's hero and the game page's header: the game's background,
+            // or, in portrait, its cover without the logo (Sunlight's
+            // portrait_clean) when it has one.
+            OptionRow(title: "Image des jeux",
                       value: heroStyle == LibraryHero.Style.cover.rawValue ? "Jaquette sans logo" : "Fond du jeu",
                       action: {
                           heroStyle = heroStyle == LibraryHero.Style.cover.rawValue
@@ -990,8 +992,8 @@ struct SectionHeader: View {
 /// SteamGridDB hero (else the cover, blurred), logo, last session, Play.
 struct LibraryHero: View {
     /// The art: the hero centered (review only), the hero framed on its
-    /// subject, or the cover without its logo (Options, "Image de
-    /// l'accueil").
+    /// subject, or the cover without its logo (Options, "Image des
+    /// jeux", also used by the game page's header).
     enum Style: String { case center, smart, cover }
     static let styleKey = "ms.heroStyle"
     /// Review aid: -MoonshineHeroStyle center|smart|cover, over the option.
@@ -1001,7 +1003,8 @@ struct LibraryHero: View {
         return Style(rawValue: args[i + 1]) ?? .smart
     }()
     @AppStorage(LibraryHero.styleKey) private var storedStyle = Style.smart.rawValue
-    private var style: Style { Self.argumentStyle ?? Style(rawValue: storedStyle) ?? .smart }
+    private var style: Style { Self.style(stored: storedStyle) }
+    static func style(stored: String) -> Style { argumentStyle ?? Style(rawValue: stored) ?? .smart }
 
     let item: GameItem
     let running: Bool
@@ -1015,6 +1018,9 @@ struct LibraryHero: View {
     var artHeight: CGFloat? = nil
     /// Room kept clear around the details: side safe areas, tab bar.
     var insets = EdgeInsets(top: 0, leading: 0, bottom: 12, trailing: 0)
+    /// The screen is taller than wide: "Jaquette sans logo" applies there
+    /// only; in landscape the hero stays.
+    var portrait = true
     let open: () -> Void
     let play: () -> Void
 
@@ -1080,7 +1086,7 @@ struct LibraryHero: View {
         let style = self.style
         // The logo (or name) sits over the art: covers without their logo.
         // A game without a clean cover keeps its hero.
-        if style == .cover, let cover = artwork.logoFreeCover(for: item, companion: companion), cover.source == .clean {
+        if style == .cover, portrait, let cover = artwork.logoFreeCover(for: item, companion: companion), cover.source == .clean {
             // Framed on its subject: the hero is much wider than a cover.
             FocusedFill(image: cover.image)
         } else if let hero {
