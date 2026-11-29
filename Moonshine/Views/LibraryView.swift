@@ -162,6 +162,12 @@ struct LibraryView: View {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2) { select(.downloads) }
             }
             if args.contains("-MoonshineSearch") { openSearch() }
+            // -MoonshineHero steam/736260: that game in the hero (before
+            // -MoonshineLaunch, which shows the hero's launch screen).
+            if let i = args.firstIndex(of: "-MoonshineHero"), i + 1 < args.count {
+                let id = "sunlight:" + args[i + 1]
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { heroID = id }
+            }
             if args.contains("-MoonshineLaunch") {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 3) { store.launching = heroGame }
             }

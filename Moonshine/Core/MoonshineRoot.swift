@@ -125,10 +125,12 @@ import SwiftUI
             return navigation
         }
         // -MoonshineRoute also works with real PCs, to review a screen with
-        // real data; "game" opens the first game once the list has loaded.
+        // real data; "game" opens the first game once the list has loaded,
+        // "game:steam/736260" that game.
         if let i = arguments.firstIndex(of: "-MoonshineRoute"), i + 1 < arguments.count {
-            if arguments[i + 1] == "game" {
-                openFirstGame(companion: companion, router: router, attempts: 20)
+            if arguments[i + 1] == "game" || arguments[i + 1].hasPrefix("game:") {
+                let id = arguments[i + 1].hasPrefix("game:") ? "sunlight:" + arguments[i + 1].dropFirst(5) : nil
+                openFirstGame(companion: companion, router: router, id: id, attempts: 20)
             } else {
                 DemoData.openRoute(from: arguments, in: router)
             }
@@ -165,12 +167,12 @@ extension MoonshineRoot {
         }
     }
 
-    fileprivate static func openFirstGame(companion: CompanionStore, router: Router, attempts: Int) {
+    fileprivate static func openFirstGame(companion: CompanionStore, router: Router, id: String?, attempts: Int) {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-            if let item = companion.items.first {
+            if let item = companion.items.first(where: { id == nil || $0.id == id }) {
                 router.push(.game(hostID: item.hostID, appID: item.id))
             } else if attempts > 0 {
-                openFirstGame(companion: companion, router: router, attempts: attempts - 1)
+                openFirstGame(companion: companion, router: router, id: id, attempts: attempts - 1)
             }
         }
     }
