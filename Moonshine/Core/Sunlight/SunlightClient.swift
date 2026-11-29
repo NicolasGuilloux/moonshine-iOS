@@ -105,6 +105,9 @@ enum SunlightError: Error, Equatable, LocalizedError {
             case "pair_denied": return "L'appairage a été refusé sur le PC."
             case "pair_expired": return "Le code a expiré. Recommence l'appairage."
             case "pair_not_found": return "Le PC ne connaît plus cette demande d'appairage."
+            case "invalid_option": return "Ce choix n'est pas disponible."
+            case "prompt_not_found": return "Cette question n'existe plus sur le PC."
+            case "prompt_closed": return "Quelqu'un a déjà répondu à cette question."
             case "too_many_requests": return "Trop de demandes en attente sur le PC, réessaie dans quelques minutes."
             default: return message ?? "Erreur de Sunlight"
             }
@@ -379,6 +382,32 @@ final class SunlightClient {
     }
 
     func libraries() async throws -> SunlightLibraries { try await get("v1/libraries") }
+
+    // MARK: Prompts ("prompts")
+
+    /// The open prompts.
+    func prompts() async throws -> [SunlightPrompt] {
+        try await get("v1/prompts", as: SunlightPromptsResponse.self).prompts
+    }
+
+    func prompt(id: String) async throws -> SunlightPrompt { try await get(promptPath(id)) }
+
+    /// 400 invalid_option, 404 prompt_not_found, 409 prompt_closed.
+    @discardableResult
+    func answerPrompt(id: String, option: String) async throws -> SunlightPrompt? {
+        let data = try await send(request("POST", promptPath(id) + "/answer", body: ["option": option]))
+        return try? decoder.decode(SunlightPrompt.self, from: data)
+    }
+
+    /// Aborts the operation that asked (an install is dropped).
+    func cancelPrompt(id: String) async throws {
+        _ = try await send(request("POST", promptPath(id) + "/cancel"))
+    }
+
+    private func promptPath(_ id: String) -> String {
+        let allowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))
+        return "v1/prompts/" + (id.addingPercentEncoding(withAllowedCharacters: allowed) ?? id)
+    }
 
     func stop(_ key: SunlightGameKey) async throws {
         _ = try await send(request("POST", gamePath(key) + "/stop"))

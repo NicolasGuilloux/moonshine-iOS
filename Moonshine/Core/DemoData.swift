@@ -104,8 +104,28 @@ enum DemoData {
         ]
         // -MoonshineNoBigPicture: a PC without Steam.
         if ProcessInfo.processInfo.arguments.contains("-MoonshineNoBigPicture") { shortcuts.removeLast() }
-        companion.installDemo(hostID: "demo-1", record: record, games: games, downloads: downloads,
+        let arguments = ProcessInfo.processInfo.arguments
+        var demoDownloads = downloads
+        if arguments.contains("-MoonshinePrompt") || arguments.contains("-MoonshinePromptLater") {
+            // Celeste waits for "where to install" (Sunlight's "prompts").
+            demoDownloads[1].hint = nil
+            demoDownloads[1].promptID = "demo-prompt"
+        }
+        companion.installDemo(hostID: "demo-1", record: record, games: games, downloads: demoDownloads,
                               capabilities: ["steam": all], details: [hades.key: hades], system: system, shortcuts: shortcuts)
+        if arguments.contains("-MoonshinePrompt") || arguments.contains("-MoonshinePromptLater") {
+            let prompt = SunlightPrompt(
+                id: "demo-prompt", provider: "steam", gameID: "504230", gameName: "Celeste", title: "Où installer Celeste ?",
+                message: "Celeste a besoin de 1,2 Go.",
+                options: [
+                    SunlightPromptOption(id: "/mnt/games/SteamLibrary", label: "Jeux (/mnt/games)", detail: "612 Go libres", recommended: true),
+                    SunlightPromptOption(id: "/home/default/.local/share/Steam", label: "Système (/home)", detail: "38 Go libres"),
+                    SunlightPromptOption(id: "/mnt/usb", label: "Clé USB (/mnt/usb)", detail: "800 Mo libres", disabled: true,
+                                         disabledReason: "Pas assez de place : 1,2 Go nécessaires"),
+                ],
+                createdAt: Date(), expiresAt: Date().addingTimeInterval(600))
+            companion.installDemoPrompts([prompt], later: arguments.contains("-MoonshinePromptLater"))
+        }
     }
 
     /// -MoonshineRoute game|hosts|addHost|settings|bitrate|pairing opens a screen.
@@ -123,6 +143,7 @@ enum DemoData {
         case "sunlightGame": router.push(.game(hostID: "demo-1", appID: "1"))
         case "download": router.push(.game(hostID: "demo-1", appID: "sunlight:steam/1030300"))
         case "toInstall": router.push(.game(hostID: "demo-1", appID: "sunlight:steam/753640"))
+        case "celeste": router.push(.game(hostID: "demo-1", appID: "sunlight:steam/504230"))
         default: break
         }
     }

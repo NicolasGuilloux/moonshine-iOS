@@ -7,6 +7,7 @@ import SwiftUI
 
 struct RootView: View {
     @EnvironmentObject private var store: HostStore
+    @EnvironmentObject private var companion: CompanionStore
     @EnvironmentObject private var router: Router
 
     var body: some View {
@@ -45,6 +46,16 @@ struct RootView: View {
                     .zIndex(60)
             }
         }
+        .overlay {
+            // A question of the PC's provider ("prompts"); one at a time.
+            if let prompt = companion.prompts.presented, store.launching == nil, store.switchRequest == nil {
+                PromptSheet(prompt: prompt)
+                    .id(prompt.id)
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                    .zIndex(70)
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: companion.prompts.presented?.id)
         .animation(.easeInOut(duration: 0.25), value: store.launching?.id)
         .animation(.easeInOut(duration: 0.2), value: store.switchRequest?.item.id)
         .preferredColorScheme(.dark)

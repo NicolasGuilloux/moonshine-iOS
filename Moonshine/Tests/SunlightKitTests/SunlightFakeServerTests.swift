@@ -88,6 +88,12 @@ shortcuts = [
     {"provider": "system", "id": "desktop", "name": "Bureau", "kind": "shortcut", "installed": True},
     {"provider": "system", "id": "steam-bigpicture", "name": "Steam Big Picture", "kind": "shortcut", "installed": True},
 ]
+prompts = {"p1": {"id": "p1", "provider": "steam", "game_id": "504230", "game_name": "Celeste", "kind": "choice",
+                  "title": "Où installer Celeste ?", "created_at": "2026-11-29T10:00:00Z", "expires_at": "2026-11-29T10:10:00Z",
+                  "state": "open", "options": [
+                      {"id": "/mnt/games", "label": "Jeux", "detail": "412 Go libres", "recommended": True},
+                      {"id": "/home/steam", "label": "Système", "detail": "1 Go libre", "disabled": True,
+                       "disabled_reason": "Pas assez de place"}]}}
 lock = threading.Lock()
 
 def paired():
@@ -131,13 +137,21 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/v1/info":
             return self.send(200, {"name": "Fake PC", "id": "fake", "api_version": 2, "fingerprint": fingerprint,
                                    "tls_source": "sunshine", "paired": auth is not None,
-                                   "features": ["cancel", "unpair", "sunshine_pairing", "shortcuts"]})
+                                   "features": ["cancel", "unpair", "sunshine_pairing", "shortcuts", "prompts"]})
         if self.path == "/v1/me":
             if not auth: return self.unauthorized()
             return self.send(200, {"device": {"id": "sunshine:5d1e" if auth == "sunshine" else "c1", "name": "Test"}, "auth": auth})
         if self.path == "/v1/shortcuts":
             if not auth: return self.unauthorized()
             return self.send(200, {"shortcuts": shortcuts})
+        if self.path == "/v1/prompts":
+            if not auth: return self.unauthorized()
+            return self.send(200, {"prompts": [p for p in prompts.values() if p["state"] == "open"]})
+        if self.path.startswith("/v1/prompts/"):
+            if not auth: return self.unauthorized()
+            p = prompts.get(self.path.split("/")[3])
+            if not p: return self.send(404, {"error": {"code": "prompt_not_found", "message": "no such prompt"}})
+            return self.send(200, p)
         if self.path == "/v1/games":
             if not auth: return self.unauthorized()
             # A shortcut slipped in, as if the server listed everything.
@@ -150,6 +164,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Connection", "close")
             self.end_headers()
             self.wfile.write(b'retry: 200\nid: 1\nevent: library.changed\ndata: {"id": 1, "type": "library.changed", "data": {}}\n\n')
+            created = {"id": 2, "type": "prompt.created", "data": {"prompt": prompts["p1"]}}
+            self.wfile.write(b"id: 2\nevent: prompt.created\ndata: " + json.dumps(created).encode() + b"\n\n")
             self.wfile.flush()
             # Like a revoke: the stream of a device unpaired in Sunshine ends.
             while auth != "sunshine" or cert in paired():
@@ -161,9 +177,22 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         auth, _ = self.identify()
         length = int(self.headers.get("Content-Length") or 0)
-        if length: self.rfile.read(length)
+        body = json.loads(self.rfile.read(length) or b"{}") if length else {}
         if not auth: return self.unauthorized()
         parts = self.path.split("/")
+        if len(parts) == 5 and parts[2] == "prompts" and parts[4] in ("answer", "cancel"):
+            with lock:
+                p = prompts.get(parts[3])
+                if not p: return self.send(404, {"error": {"code": "prompt_not_found", "message": "no such prompt"}})
+                if p["state"] != "open": return self.send(409, {"error": {"code": "prompt_closed", "message": "already closed"}})
+                if parts[4] == "cancel":
+                    p["state"] = "cancelled"
+                    return self.send(200, p)
+                option = next((o for o in p["options"] if o["id"] == body.get("option")), None)
+                if not option or option.get("disabled"):
+                    return self.send(400, {"error": {"code": "invalid_option", "message": "no such option"}})
+                p["state"], p["answer"] = "answered", option["id"]
+                return self.send(200, p)
         if len(parts) == 6 and parts[2] == "games" and parts[5] == "launch":
             entry = next((g for g in [game] + shortcuts if g["provider"] == parts[3] and g["id"] == parts[4]), None)
             if not entry: return self.send(404, {"error": {"code": "game_not_found", "message": "no such game"}})
@@ -342,6 +371,58 @@ final class SunlightFakeServerTests: XCTestCase {
         XCTAssertEqual(games.map(\.name), ["Celeste"])
     }
 
+    func testPromptsAnswerFirstWinsThenConflict() async throws {
+        let client = client(identity: certificates.paired)
+        let features = try await client.info().features
+        XCTAssertTrue(SunlightPrompts.enabled(features: features))
+        var queue = SunlightPromptQueue()
+        queue.load(try await client.prompts())
+        guard let shown = queue.presented else { return XCTFail("the sheet shows on connect") }
+        XCTAssertEqual(shown.title, "Où installer Celeste ?")
+        XCTAssertEqual(shown.options[shown.initialRow].id, "/mnt/games")
+
+        // The server refuses a disabled option even if a client sent it.
+        do {
+            try await client.answerPrompt(id: "p1", option: "/home/steam")
+            XCTFail("disabled option accepted")
+        } catch {
+            XCTAssertEqual((error as? SunlightError)?.code, "invalid_option")
+        }
+
+        // Another device answers first...
+        let other = self.client(token: "tok")
+        let answered = try await other.answerPrompt(id: "p1", option: "/mnt/games")
+        XCTAssertEqual(answered?.state, "answered")
+        XCTAssertEqual(server.requests.last?.path, "/v1/prompts/p1/answer")
+
+        // ...so this one gets 409 and closes the sheet with a note.
+        XCTAssertTrue(queue.beginAnswer("p1", option: "/mnt/games"))
+        do {
+            try await client.answerPrompt(id: "p1", option: "/mnt/games")
+            XCTFail("second answer accepted")
+        } catch {
+            XCTAssertEqual(queue.finish("p1", error: error), .answeredElsewhere)
+        }
+        XCTAssertNil(queue.presented)
+        let closed = try await client.prompt(id: "p1")
+        XCTAssertEqual(closed.answer, "/mnt/games")
+        let left = try await client.prompts()
+        XCTAssertTrue(left.isEmpty)
+        // Cancel after the answer: 409 too.
+        do {
+            try await client.cancelPrompt(id: "p1")
+            XCTFail("cancel of a closed prompt")
+        } catch {
+            XCTAssertEqual((error as? SunlightError)?.status, 409)
+        }
+        do {
+            try await client.cancelPrompt(id: "nope")
+            XCTFail("unknown prompt")
+        } catch {
+            XCTAssertEqual((error as? SunlightError)?.code, "prompt_not_found")
+        }
+    }
+
     func testProbeFindsItByThePinnedCertificate() async throws {
         // Nothing listens on 47900 here: only the address with its port answers.
         let manual = SunlightEndpoint(host: "127.0.0.1", port: Int(server.port))
@@ -383,6 +464,11 @@ final class SunlightFakeServerTests: XCTestCase {
         }
         let opened = await wait(5) { states.lock.lock(); defer { states.lock.unlock() }; return states.list.contains(.open) && states.events.contains(.libraryChanged) }
         XCTAssertTrue(opened, "stream open with the Sunshine identity")
+        let prompted = await wait(3) {
+            states.lock.lock(); defer { states.lock.unlock() }
+            return states.events.contains { if case .promptCreated(let p) = $0 { return p.id == "p1" }; return false }
+        }
+        XCTAssertTrue(prompted, "prompt.created read from the stream")
         XCTAssertEqual(server.requests.last { $0.path == "/v1/events" }?.cert, SunlightAuth.fingerprint(ofDER: certificates.pairedDER))
         XCTAssertNil(server.requests.last { $0.path == "/v1/events" }?.authorization)
 

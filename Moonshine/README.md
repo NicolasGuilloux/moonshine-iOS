@@ -103,6 +103,21 @@ Without it, Moonshine works as before, with Sunshine's apps only.
 - **Pinned and hidden games.** Home shows the pinned games (Sunlight's
   favorites) in a row, then every installed game in a grid. A long press on
   a game pins it or hides it from the library (needs `marks`).
+- **Questions from the PC.** With `prompts`, a provider can ask something
+  during an operation, for example where Steam should install a game.
+  Moonshine reads the open questions on every connection
+  (`GET /v1/prompts`) and follows `prompt.created` and `prompt.closed`. It
+  shows them one at a time in a sheet: the title, the message, and the
+  options with their detail. The recommended option is focused. Disabled
+  options are greyed with their reason and cannot be chosen.
+  - The controller moves with up and down. A chooses, B means "Plus tard".
+  - Cancel (`POST .../cancel`) drops the operation. A `confirm` question
+    has its own OK and Cancel options.
+  - The answer goes to `POST .../answer`. The first device to answer wins.
+  - When another device answers first, the sheet closes with a short note.
+    A 409 `prompt_closed` closes it in the same way.
+  - "Plus tard" leaves the question on the game page and its download card
+    ("Choisir l'emplacement") until the next connection.
 - **Optional features.** Cancel, unpair, play history, favorites and hidden
   games, disk space and launch options are used only when `/v1/info` lists
   them in `features`, and actions a provider cannot do (pause, update for
@@ -117,6 +132,8 @@ skip without them).
 Debug builds accept `-MoonshineDemo` (fake PCs and games),
 `-MoonshineRoute game|hosts|addHost|settings|artwork|bitrate|companion|sunlightGame|download|toInstall`,
 `-MoonshineTab options|library|downloads`, `-MoonshineSearch`, `-MoonshineLaunch`, `-MoonshineSwitch`,
+`-MoonshinePrompt` (with `-MoonshineSunlight`: "where to install Celeste", answered locally),
+`-MoonshinePromptLater` (the same question already put off; `-MoonshineRoute celeste` opens its page),
 `-MoonshinePick N`, `-MoonshineLandscape`, `-MoonshinePortrait` and `-MoonshineRotate`. Without `-MoonshineDemo` they open the screen with
 the real PCs, to review it with real games.
 

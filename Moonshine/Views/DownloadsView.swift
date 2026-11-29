@@ -114,7 +114,8 @@ struct DownloadsView: View {
                 }
                 Text(detail(download))
                     .font(.system(size: 12.5))
-                    .foregroundStyle(download.hint != nil ? Color(red: 1, green: 0.85, blue: 0.5) : Theme.textDim)
+                    .foregroundStyle(download.hint != nil || companion.prompt(for: download.key) != nil
+                                     ? Color(red: 1, green: 0.85, blue: 0.5) : Theme.textDim)
                     .monospacedDigit()
                     .lineLimit(2)
             }
@@ -127,6 +128,7 @@ struct DownloadsView: View {
     }
 
     private func detail(_ download: SunlightDownload) -> String {
+        if let prompt = companion.prompt(for: download.key) { return companion.promptButtonTitle(prompt) }
         if download.hint != nil { return "Confirme l'installation sur \(pcName)" }
         switch download.state ?? .queued {
         case .installRequested: return "En attente de Steam sur \(pcName)…"
@@ -167,6 +169,11 @@ struct DownloadsView: View {
     }
 
     private func open(_ download: SunlightDownload) {
+        // Waiting for "where to install": the question first.
+        if let prompt = companion.prompt(for: download.key) {
+            companion.reopenPrompt(prompt.id)
+            return
+        }
         guard let item = companion.item(for: download.key) else { return }
         router.push(.game(hostID: item.hostID, appID: item.id))
     }

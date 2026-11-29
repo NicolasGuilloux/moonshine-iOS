@@ -13,6 +13,8 @@ import SwiftUI
 
 private enum GameAction: Hashable {
     case play, quit, install, cancel, pause, resume, update, bitrate, uninstall
+    /// A question of the provider waits ("prompts"): "Choisir l'emplacement".
+    case prompt
 
     /// Rows of the "Réglages du jeu" section.
     var isSetting: Bool { [.bitrate, .uninstall].contains(self) }
@@ -44,6 +46,7 @@ struct GameDetailView: View {
         let remote = item.remote != nil
         let state = item.state
         var list: [GameAction] = []
+        if companion.prompt(for: item) != nil { list.append(.prompt) }
         if item.isInstalled && !(state == .uninstalling) { list.append(.play) }
         if companion.isRunning(item), canStop(item) { list.append(.quit) }
         if remote {
@@ -341,7 +344,14 @@ struct GameDetailView: View {
             if let line = SunlightFormat.progressLine(progress), state == .downloading || state == .paused {
                 Text(line).font(.system(size: 13)).foregroundStyle(Theme.textDim).monospacedDigit()
             }
-            if state == .installRequested || download?.hint != nil {
+            if let prompt = companion.prompt(for: item) {
+                Button { companion.reopenPrompt(prompt.id) } label: {
+                    Label(companion.promptText.waitingForAnswer, systemImage: "questionmark.bubble.fill")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Color(red: 1, green: 0.85, blue: 0.5))
+                }
+                .buttonStyle(.plain)
+            } else if state == .installRequested || download?.hint != nil {
                 Label(download?.hint != nil
                       ? "Steam attend une confirmation sur \(pcName) : valide la fenêtre d'installation sur le PC."
                       : "En attente de Steam sur \(pcName)…",
@@ -456,6 +466,11 @@ struct GameDetailView: View {
             case .play:
                 primaryButton(symbol: "play.fill", title: companion.isRunning(item) ? "Reprendre" : "Jouer",
                               spinning: busy, focused: focused) { activate(.play, item: item) }
+            case .prompt:
+                let prompt = companion.prompt(for: item)
+                primaryButton(symbol: "externaldrive.fill.badge.questionmark",
+                              title: prompt.map { companion.promptButtonTitle($0) } ?? companion.promptText.chooseLocation,
+                              spinning: false, focused: focused) { activate(.prompt, item: item) }
             case .install:
                 primaryButton(symbol: "arrow.down.circle.fill", title: "Installer sur le PC",
                               spinning: working, focused: focused) { activate(.install, item: item) }
@@ -558,6 +573,7 @@ struct GameDetailView: View {
             } else {
                 companion.stop(item) { _ in busy = false }
             }
+        case .prompt: if let prompt = companion.prompt(for: item) { companion.reopenPrompt(prompt.id) }
         case .install: companion.install(item)
         case .cancel: companion.cancel(item)
         case .pause: companion.pause(item)

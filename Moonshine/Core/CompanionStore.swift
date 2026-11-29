@@ -76,6 +76,10 @@ final class CompanionStore: ObservableObject {
     /// Desktop and Big Picture as Sunlight launches them (GET /v1/shortcuts,
     /// "shortcuts"); nil without the feature or before it answered.
     @Published private(set) var shortcuts: [SunlightGame]?
+    /// Questions of the PC's providers ("prompts"), e.g. where to install
+    /// a Steam game; `presented` is the one the sheet shows.
+    @Published private(set) var prompts = SunlightPromptQueue()
+    let promptText = SunlightPromptText()
     /// Full games (with details) fetched for their page.
     @Published private(set) var details: [SunlightGameKey: SunlightGame] = [:]
     /// The library of the selected PC: Sunlight's games, or Sunshine's
@@ -155,6 +159,7 @@ final class CompanionStore: ObservableObject {
     }
 
     @objc private func foreground() {
+        prompts.expire()
         guard started, !store.isStreaming else { return }
         browser.start()
         probeHosts(event: true)
@@ -208,6 +213,7 @@ final class CompanionStore: ObservableObject {
         startWaiting()
         games = []
         shortcuts = nil
+        prompts.clear()
         downloads = [:]
         sessions = []
         details = [:]
@@ -539,6 +545,8 @@ final class CompanionStore: ObservableObject {
                 self.disconnect()
                 self.connect()
             case .open:
+                // Every (re)connection: the open prompts, shown again.
+                self.loadPrompts(client)
                 if self.status != .connected {
                     self.status = .connected
                     self.scheduleRefresh(after: 0)
@@ -571,6 +579,7 @@ final class CompanionStore: ObservableObject {
                 loadedHostID = nil
                 games = []
                 shortcuts = nil
+                prompts.clear()
                 downloads = [:]
                 status = .unpaired
                 rebuildItems()
@@ -708,9 +717,93 @@ final class CompanionStore: ObservableObject {
             if store.launching?.key == launch.key {
                 store.show("Le lancement de \(launch.name ?? "ce jeu") a été annulé sur le PC.", error: true)
             }
+        case .promptCreated, .promptClosed:
+            showPromptNote(prompts.handle(event, enabled: supports(SunlightPrompts.feature)))
         case .launchRequested, .other:
             break
         }
+    }
+
+    // MARK: Prompts
+
+    private func loadPrompts(_ client: SunlightClient) {
+        guard supports(SunlightPrompts.feature) else {
+            prompts.clear()
+            return
+        }
+        Task { @MainActor in
+            guard let list = try? await client.prompts(), self.client === client else { return }
+            self.prompts.load(list)
+        }
+    }
+
+    /// The open prompt about this game (its page, its download card).
+    func prompt(for item: GameItem) -> SunlightPrompt? {
+        item.key.flatMap { prompt(for: $0) }
+    }
+
+    func prompt(for key: SunlightGameKey) -> SunlightPrompt? {
+        guard supports(SunlightPrompts.feature) else { return nil }
+        if let id = downloads[key]?.promptID, let p = prompts.prompt(id) { return p }
+        return prompts.prompt(for: key)
+    }
+
+    /// "Choisir l'emplacement" for an install waiting on a choice, else "Répondre".
+    func promptButtonTitle(_ prompt: SunlightPrompt) -> String {
+        guard let key = prompt.gameKey, !prompt.isConfirm, downloads[key]?.state == .installRequested
+                || downloads[key]?.promptID == prompt.id else { return promptText.answerOnPrompt }
+        return promptText.chooseLocation
+    }
+
+    func answerPrompt(_ id: String, option: String) {
+        guard let client, prompts.beginAnswer(id, option: option) else { return }
+        #if DEBUG
+        if answerDemoPrompt(id, cancel: false) { return }
+        #endif
+        Task { @MainActor in
+            var failure: Error?
+            do { try await client.answerPrompt(id: id, option: option) } catch { failure = error }
+            guard self.client === client else { return }
+            if case .unauthorized? = failure as? SunlightError {
+                self.prompts.clear()
+                self.report(failure!)
+                return
+            }
+            let note = self.prompts.finish(id, error: failure)
+            self.showPromptNote(note)
+            // The options changed on the PC (a disk filled up): read them again.
+            if note == .invalidOption, let fresh = try? await client.prompt(id: id), self.client === client {
+                self.prompts.replace(fresh)
+            }
+        }
+    }
+
+    /// Cancel: the operation that asked is dropped (an install is cancelled).
+    func cancelPrompt(_ id: String) {
+        guard let client, prompts.beginCancel(id) else { return }
+        #if DEBUG
+        if answerDemoPrompt(id, cancel: true) { return }
+        #endif
+        Task { @MainActor in
+            var failure: Error?
+            do { try await client.cancelPrompt(id: id) } catch { failure = error }
+            guard self.client === client else { return }
+            self.showPromptNote(self.prompts.finish(id, error: failure))
+        }
+    }
+
+    /// "Plus tard": hidden until reopened from the game page or the next
+    /// connection; the PC keeps waiting until it expires.
+    func promptLater(_ id: String) { prompts.later(id) }
+
+    func reopenPrompt(_ id: String) {
+        prompts.expire()
+        prompts.reopen(id)
+    }
+
+    private func showPromptNote(_ note: SunlightPromptNote?) {
+        guard let note else { return }
+        store.show(promptText.note(note), error: promptText.isError(note))
     }
 
     /// Applies the downloads list to the games' states.
@@ -1159,6 +1252,33 @@ final class CompanionStore: ObservableObject {
         self.system = system
         loadedHostID = hostID
         rebuildItems()
+    }
+
+    /// -MoonshinePrompt: open prompts answered locally, nothing sent.
+    private var demoPrompts = false
+
+    func installDemoPrompts(_ list: [SunlightPrompt], later: Bool) {
+        info?.features?.append(SunlightPrompts.feature)
+        demoPrompts = true
+        prompts.load(list)
+        if later { list.forEach { prompts.later($0.id) } }
+    }
+
+    private func answerDemoPrompt(_ id: String, cancel: Bool) -> Bool {
+        guard demoPrompts else { return false }
+        let game = prompts.prompt(id)?.gameKey
+        prompts.finish(id, error: nil)
+        if let game {
+            if cancel {
+                downloads[game] = nil
+                patch(game) { $0.state = .notInstalled }
+            } else {
+                downloads[game]?.promptID = nil
+                downloads[game]?.state = .queued
+                patch(game) { $0.state = .queued }
+            }
+        }
+        return true
     }
     #endif
 

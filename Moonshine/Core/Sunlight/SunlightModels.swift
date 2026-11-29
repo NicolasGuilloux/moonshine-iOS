@@ -349,9 +349,13 @@ struct SunlightDownload: Codable, Equatable {
     var updatedAt: Date?
     /// Set when the store client seems to wait for a confirmation on the PC.
     var hint: String?
+    /// The open prompt the request waits for ("prompts"), e.g. where to
+    /// install it.
+    var promptID: String?
 
     enum CodingKeys: String, CodingKey {
         case provider, id, name, state, progress, hint
+        case promptID = "prompt_id"
         case requestedAt = "requested_at"
         case updatedAt = "updated_at"
     }

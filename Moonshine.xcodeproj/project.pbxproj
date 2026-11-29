@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		2BF5A28399F610DD1AB9DE0E /* PromptSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D74F1668DF44BF5AF49AA2C /* PromptSheet.swift */; };
+		3F777D1315303E8254ACECCC /* SunlightPrompts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4BB3EDD314BDDF40241CC601 /* SunlightPrompts.swift */; };
 		79581B6964369DAF1151E5A0 /* SunlightProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4789F2C377B622DCE8EBFBC6 /* SunlightProbe.swift */; };
 		EBA1363C08B2EC72F171BC58 /* SunlightShortcuts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F1D9D043BE3D5F55A33ADD7 /* SunlightShortcuts.swift */; };
 		532C54BA7EE2DD9780F4C239 /* SunshineSettingsText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 754A91E2D191CCE66FC84404 /* SunshineSettingsText.swift */; };
@@ -206,6 +208,8 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		8D74F1668DF44BF5AF49AA2C /* PromptSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PromptSheet.swift; path = Moonshine/Views/PromptSheet.swift; sourceTree = SOURCE_ROOT; };
+		4BB3EDD314BDDF40241CC601 /* SunlightPrompts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SunlightPrompts.swift; path = Moonshine/Core/Sunlight/SunlightPrompts.swift; sourceTree = SOURCE_ROOT; };
 		4789F2C377B622DCE8EBFBC6 /* SunlightProbe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SunlightProbe.swift; path = Moonshine/Core/Sunlight/SunlightProbe.swift; sourceTree = SOURCE_ROOT; };
 		7F1D9D043BE3D5F55A33ADD7 /* SunlightShortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SunlightShortcuts.swift; path = Moonshine/Core/Sunlight/SunlightShortcuts.swift; sourceTree = SOURCE_ROOT; };
 		754A91E2D191CCE66FC84404 /* SunshineSettingsText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SunshineSettingsText.swift; path = Moonshine/Core/Sunlight/SunshineSettingsText.swift; sourceTree = SOURCE_ROOT; };
@@ -441,6 +445,7 @@
 		84729BCEF9207EB1402B5442 /* Sunlight */ = {
 			isa = PBXGroup;
 			children = (
+				4BB3EDD314BDDF40241CC601 /* SunlightPrompts.swift */,
 				4789F2C377B622DCE8EBFBC6 /* SunlightProbe.swift */,
 				7F1D9D043BE3D5F55A33ADD7 /* SunlightShortcuts.swift */,
 				754A91E2D191CCE66FC84404 /* SunshineSettingsText.swift */,
@@ -478,6 +483,7 @@
 		5A5B4B2DACFD58868E6C3EA5 /* Views */ = {
 			isa = PBXGroup;
 			children = (
+				8D74F1668DF44BF5AF49AA2C /* PromptSheet.swift */,
 				2373BF8817CE5049766E0D25 /* CompanionView.swift */,
 				5AA8550AB1F9A222EE9D6A9D /* DownloadsView.swift */,
 				6CFA4D3292ED54B1C33BBF78 /* AddHostView.swift */,
@@ -1035,6 +1041,8 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				2BF5A28399F610DD1AB9DE0E /* PromptSheet.swift in Sources */,
+				3F777D1315303E8254ACECCC /* SunlightPrompts.swift in Sources */,
 				79581B6964369DAF1151E5A0 /* SunlightProbe.swift in Sources */,
 				EBA1363C08B2EC72F171BC58 /* SunlightShortcuts.swift in Sources */,
 				532C54BA7EE2DD9780F4C239 /* SunshineSettingsText.swift in Sources */,

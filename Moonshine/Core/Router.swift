@@ -55,11 +55,14 @@ struct PadHandler: ViewModifier {
     let handle: (PadButton) -> Void
     @EnvironmentObject private var router: Router
     @EnvironmentObject private var store: HostStore
+    @EnvironmentObject private var companion: CompanionStore
 
     func body(content: Content) -> some View {
         content.onReceive(Gamepad.shared.events) { button in
-            // The launch screen and the switch prompt take the controller.
-            if router.top == route, store.launching == nil, store.switchRequest == nil { handle(button) }
+            // The launch screen, the switch prompt and Sunlight's questions
+            // take the controller.
+            if router.top == route, store.launching == nil, store.switchRequest == nil,
+               companion.prompts.presented == nil { handle(button) }
         }
     }
 }

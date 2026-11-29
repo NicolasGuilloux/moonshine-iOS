@@ -132,6 +132,10 @@ enum SunlightEvent: Equatable {
     case launchCancelled(SunlightPendingLaunch)
     case activityUpdated(SunlightActivityUpdate)
     case marksUpdated(SunlightMarks)
+    /// A provider asks a question ("prompts").
+    case promptCreated(SunlightPrompt)
+    /// Answered (here or elsewhere), cancelled or expired.
+    case promptClosed(SunlightPromptClosed)
     case session(type: String, SunlightSession)
     /// An event this client does not know, or could not read.
     case other(type: String)
@@ -167,6 +171,8 @@ enum SunlightEvent: Equatable {
         case "game.launch_cancelled": return payload(SunlightPendingLaunch.self).map { .launchCancelled($0) } ?? .other(type: type)
         case "activity.updated": return payload(SunlightActivityUpdate.self).map { .activityUpdated($0) } ?? .other(type: type)
         case "marks.updated": return payload(SunlightMarks.self).map { .marksUpdated($0) } ?? .other(type: type)
+        case "prompt.created": return payload(SunlightPromptCreated.self).map { .promptCreated($0.prompt) } ?? .other(type: type)
+        case "prompt.closed": return payload(SunlightPromptClosed.self).map { .promptClosed($0) } ?? .other(type: type)
         case "game.starting", "game.started", "game.stopping", "game.stopped":
             return payload(SunlightSession.self).map { .session(type: type, $0) } ?? .other(type: type)
         default: return .other(type: type)
