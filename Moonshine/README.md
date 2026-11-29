@@ -16,8 +16,8 @@ art and the stream view.
   certificate pinning, Server-Sent Events, PIN pairing, Bonjour discovery,
   French formatting). It builds on its own as the `SunlightKit` package.
 - `Core/CompanionStore`: Sunlight for the selected PC (discovery, pairing,
-  live library, actions); `GameItem` merges a Sunshine app with a Sunlight
-  game; `Keychain` keeps the tokens.
+  live library, actions); `GameItem` is a Sunlight game or a Sunshine app,
+  never both (`LibrarySource` picks the list); `Keychain` keeps the tokens.
 - `Views/`: library, game page, downloads, Sunlight, PCs, pairing, add a PC
   (on-screen keyboard), settings, bitrate.
 - `Bridge/`: Objective-C helpers. `MSStreamConfigFactory` builds the stream
@@ -47,6 +47,15 @@ Moonshine shows the whole library, installs, cancels and uninstalls games
 without a stream, follows downloads live and shows metadata and artwork.
 Without it, Moonshine works as before, with Sunshine's apps only.
 
+- **The library.** Sunlight replaces Sunshine's app list. While the PC's
+  Sunlight is connected and authenticated (Sunshine's pairing or a token)
+  and its games are loaded, the library, Home and every game list show only
+  the games Sunlight returns: no Sunshine app, merged or not (Desktop, Steam
+  Big Picture, the `Sunlight` launcher app). Absent, not paired,
+  unreachable or refused (`401`): Sunshine's apps, as before Sunlight. A PC
+  with a known Sunlight shows a short loading state while it connects, and
+  Sunshine's apps if Sunlight is not there within 4 seconds.
+
 - **Finding it.** Bonjour `_moonshine._tcp`, tied to the selected PC by the
   `sunshine_id` TXT entry (Sunshine's unique id), or else by the same IP.
   The Sunlight screen (Options, Sunlight) also takes an address by hand.
@@ -63,10 +72,11 @@ Without it, Moonshine works as before, with Sunshine's apps only.
   Sunshine does not know this device (`401`), a stored token, then the
   PIN. Unpaired later in Sunshine: back to "à appairer". Forgetting such a
   companion only stops using it here: unpairing is done in Sunshine.
-- **Launching.** A game that is not a Sunshine app is queued with
-  `POST .../launch`, then Moonshine streams the Sunshine app Sunlight
-  names (`Sunlight` by default). A game that is also a Sunshine app is
-  streamed directly.
+- **Launching.** A Sunlight game is queued with `POST .../launch`, then
+  Moonshine streams the Sunshine app Sunlight names (`Sunlight` by
+  default), even when Sunshine also has an app of that name. Sunshine's
+  app list is still fetched for that, and for Desktop and Big Picture in
+  the top bar.
 - **Optional features.** Cancel, unpair, play history, favorites and hidden
   games, disk space and launch options are used only when `/v1/info` lists
   them in `features`, and actions a provider cannot do (pause, update for

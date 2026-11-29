@@ -5,8 +5,9 @@
 //  Sunlight, the companion that runs next to Sunshine on the PC: found
 //  over Bonjour (or typed by hand), paired with a PIN, then the source of
 //  the library: installed and installable games, downloads, artwork and
-//  game pages, kept live by its event stream. Without a companion the
-//  library is Sunshine's app list, as before.
+//  game pages, kept live by its event stream. It replaces Sunshine's app
+//  list; without a usable companion the library is Sunshine's app list,
+//  as before.
 //
 
 import Combine
@@ -54,7 +55,10 @@ final class CompanionStore: ObservableObject {
     /// Sunshine host uuid.
     private var probed: [String: DiscoveredCompanion] = [:]
     private var lastProbe: [String: Date] = [:]
-    @Published private(set) var status: CompanionStatus = .none
+    @Published private(set) var status: CompanionStatus = .none {
+        // The library follows: Sunlight's games only while it is usable.
+        didSet { if status != oldValue { rebuildItems() } }
+    }
     @Published private(set) var pairing: SunlightPairingPhase = .idle
     @Published private(set) var info: SunlightInfo?
     @Published private(set) var games: [SunlightGame] = []
@@ -67,8 +71,11 @@ final class CompanionStore: ObservableObject {
     @Published private(set) var libraries: SunlightLibraries?
     /// Full games (with details) fetched for their page.
     @Published private(set) var details: [SunlightGameKey: SunlightGame] = [:]
-    /// The merged library of the selected PC.
+    /// The library of the selected PC: Sunlight's games, or Sunshine's
+    /// apps when no usable Sunlight (never both).
     @Published private(set) var items: [GameItem] = []
+    /// Where `items` come from.
+    @Published private(set) var librarySource: LibrarySource = .sunshine
     /// Operations sent and not answered yet, to show a spinner.
     @Published private(set) var busy: Set<SunlightGameKey> = []
     @Published private(set) var isLoading = false
@@ -102,6 +109,11 @@ final class CompanionStore: ObservableObject {
     private var cancellables = Set<AnyCancellable>()
     private var started = false
     private var itemIndex: [String: Int] = [:]
+    /// The PC whose Sunlight games are in `games`.
+    private var loadedHostID: String?
+    /// When the selected PC's Sunlight started being waited for.
+    private var waitStart = Date()
+    private var waitWork: DispatchWorkItem?
 
     init(store: HostStore) {
         self.store = store
@@ -180,6 +192,8 @@ final class CompanionStore: ObservableObject {
 
     private func selectedHostChanged() {
         disconnect()
+        loadedHostID = nil
+        startWaiting()
         games = []
         downloads = [:]
         sessions = []
@@ -498,10 +512,11 @@ final class CompanionStore: ObservableObject {
                 }
                 disconnect()
                 authMode = nil
+                loadedHostID = nil
                 games = []
                 downloads = [:]
-                rebuildItems()
                 status = .unpaired
+                rebuildItems()
                 store.show(sunshineRefused
                            ? "Cet appareil n'est plus appairé dans Sunshine : appaire Sunlight avec un code."
                            : "Sunlight ne reconnaît plus cet appareil : appaire-le de nouveau.", error: true)
@@ -537,6 +552,7 @@ final class CompanionStore: ObservableObject {
             let (list, providerList, active) = try await (games, providers, downloads)
             guard self.client === client else { return }
             self.games = list
+            loadedHostID = connectedHostID
             capabilities = Dictionary(providerList.map { ($0.id, $0.capabilities ?? SunlightCapabilities()) },
                                       uniquingKeysWith: { a, _ in a })
             providerNames = Dictionary(providerList.compactMap { p in p.name.map { (p.id, $0) } }, uniquingKeysWith: { a, _ in a })
@@ -668,32 +684,48 @@ final class CompanionStore: ObservableObject {
 
     // MARK: Library
 
-    /// Sunlight's games, with the Sunshine apps of the same name merged in
-    /// and the other Sunshine apps after them. The generic Sunlight app is
-    /// a launcher, not a game: hidden while the companion is connected.
-    private func rebuildItems() {
-        guard let host = store.selectedHost else { items = []; itemIndex = [:]; return }
-        let apps = host.appList.compactMap { $0 as? TemporaryApp }.filter { !$0.hidden }
-        var result: [GameItem] = []
-        if !games.isEmpty, connectedHostID == host.uuid {
-            // Sunlight lists the games: Sunshine's own apps are used only
-            // to stream the Sunlight games they match, and are not shown
-            // otherwise (Desktop and Big Picture stay in the top bar).
-            var appsByName: [String: TemporaryApp] = [:]
-            for app in apps { appsByName[GameItem.matchKey(app.name ?? "")] = app }
-            var used = Set<ObjectIdentifier>()
-            for game in games {
-                let match = appsByName[GameItem.matchKey(game.name)]
-                if let match, !used.contains(ObjectIdentifier(match)) {
-                    used.insert(ObjectIdentifier(match))
-                    result.append(GameItem(app: match, remote: game))
-                } else {
-                    result.append(GameItem(remote: game, hostID: host.uuid))
-                }
-            }
-        } else {
-            result = store.games.map { GameItem(app: $0) }
+    /// The selected PC's companion, as the library sees it.
+    var companionPhase: CompanionPhase {
+        guard let host = store.selectedHost else { return .absent }
+        switch status {
+        case .none: return .absent
+        case .unpaired: return .unpaired
+        case .connecting: return .connecting
+        case .unreachable: return .unreachable
+        case .connected:
+            guard connectedHostID == host.uuid else { return .connecting }
+            return .connected(libraryLoaded: loadedHostID == host.uuid)
         }
+    }
+
+    /// A PC was selected: its Sunlight, if it has one, is given a few
+    /// seconds before Sunshine's apps are shown instead.
+    private func startWaiting() {
+        waitStart = Date()
+        waitWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.rebuildItems() }
+        waitWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + LibrarySource.waitLimit + 0.05, execute: work)
+    }
+
+    /// Sunlight replaces Sunshine's app list: while it is usable, only its
+    /// games are shown (no Sunshine app, merged or not; they stream through
+    /// the app Sunlight names). Otherwise Sunshine's apps, as before.
+    private func rebuildItems() {
+        guard let host = store.selectedHost else {
+            items = []
+            itemIndex = [:]
+            librarySource = .sunshine
+            return
+        }
+        let source = LibrarySource.choose(companionPhase, waited: Date().timeIntervalSince(waitStart))
+        let result: [GameItem]
+        switch source {
+        case .sunlight: result = games.map { GameItem(remote: $0, hostID: host.uuid) }
+        case .waiting: result = []
+        case .sunshine: result = store.games.map { GameItem(app: $0) }
+        }
+        if librarySource != source { librarySource = source }
         items = result
         itemIndex = Dictionary(result.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { a, _ in a })
     }
@@ -848,10 +880,7 @@ final class CompanionStore: ObservableObject {
                 let timeout = self.supports("launch_options") ? Self.launchTimeoutSeconds : nil
                 let answer = try await client.launch(key, timeoutSeconds: timeout)
                 let app = answer.sunshineApp ?? Self.defaultSunshineApp
-                if self.records[hostID]?.sunshineApp != app {
-                    self.update(hostID) { $0.sunshineApp = app }
-                    self.rebuildItems()
-                }
+                if self.records[hostID]?.sunshineApp != app { self.update(hostID) { $0.sunshineApp = app } }
                 let running = (answer.running ?? []).filter { $0.isLive && $0.key != key }
                 for session in running where !self.sessions.contains(where: { $0.id == session.id }) {
                     self.sessions.append(session)
@@ -1051,6 +1080,7 @@ final class CompanionStore: ObservableObject {
         providerNames = ["steam": "Steam", "lichii": "Lichii"]
         self.details = details
         self.system = system
+        loadedHostID = hostID
         rebuildItems()
     }
     #endif

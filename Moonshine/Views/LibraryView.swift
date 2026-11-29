@@ -332,7 +332,7 @@ struct LibraryView: View {
     private var emptyState: some View {
         let (symbol, title, detail, action) = emptyContent
         VStack(spacing: 16) {
-            if store.isLoadingGames {
+            if loadingGames {
                 ProgressView().tint(Theme.text).scaleEffect(1.4)
             } else {
                 Image(systemName: symbol).font(.system(size: 50)).foregroundStyle(Theme.tealLight)
@@ -343,7 +343,7 @@ struct LibraryView: View {
                 Text(detail).font(.callout).foregroundStyle(Theme.textDim).multilineTextAlignment(.center)
                     .padding(.horizontal, 32)
             }
-            if let action, !store.isLoadingGames {
+            if let action, !loadingGames {
                 Button(action: runEmptyAction) {
                     Text(action)
                         .font(.system(size: 16, weight: .bold))
@@ -359,13 +359,19 @@ struct LibraryView: View {
         }
     }
 
+    /// Sunshine's apps, or Sunlight still on its way (a few seconds at
+    /// most, rather than flash Sunshine's apps first).
+    private var loadingGames: Bool {
+        store.isLoadingGames || (store.selectedHost != nil && companion.librarySource == .waiting)
+    }
+
     private var emptyContent: (String, String, String, String?) {
         guard let host = store.selectedHost else {
             return ("wifi", "Recherche de PC…",
                     "Lance Sunshine sur ton PC, sur le même réseau. S'il n'apparaît pas, ajoute-le avec son adresse IP.",
                     "Ajouter un PC")
         }
-        if store.isLoadingGames { return ("", "Chargement des jeux…", host.name, nil) }
+        if loadingGames { return ("", "Chargement des jeux…", host.name, nil) }
         switch host.state {
         case .offline:
             return ("moon.zzz.fill", "\(host.name) est hors ligne",
@@ -377,7 +383,7 @@ struct LibraryView: View {
                 return ("link", "Appaire \(host.name)",
                         "Un code PIN va s'afficher : saisis-le dans l'interface web de Sunshine.", "Appairer")
             }
-            if companion.isConnected {
+            if companion.librarySource == .sunlight {
                 return ("square.grid.2x2", "Aucun jeu installé",
                         "Installe des jeux depuis la bibliothèque : Sunlight les télécharge sur \(host.name).", "Bibliothèque")
             }
@@ -392,7 +398,7 @@ struct LibraryView: View {
         default:
             if host.pairState != .paired {
                 store.startPairing(host)
-            } else if companion.isConnected {
+            } else if companion.librarySource == .sunlight {
                 select(.library)
             } else {
                 store.refresh(host, userInitiated: true)

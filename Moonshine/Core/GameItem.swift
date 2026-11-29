@@ -2,8 +2,10 @@
 //  GameItem.swift
 //  Moonshine
 //
-//  One game of the library: a Sunshine app, a Sunlight game, or both when
-//  the PC lists the same game in Sunshine and in Sunlight.
+//  One game of the library: a Sunlight game when the PC's Sunlight is
+//  usable, a Sunshine app otherwise. Never both: Sunlight replaces
+//  Sunshine's app list, and its games stream through the Sunshine app it
+//  names.
 //
 
 import Foundation
@@ -15,10 +17,10 @@ struct GameItem: Identifiable, Equatable {
     /// The game as Sunlight knows it: install state, artwork, metadata.
     let remote: SunlightGame?
 
-    init(app: TemporaryApp, remote: SunlightGame? = nil) {
+    init(app: TemporaryApp) {
         hostID = app.host?.uuid ?? ""
         self.app = app
-        self.remote = remote
+        remote = nil
     }
 
     init(remote: SunlightGame, hostID: String) {
@@ -27,9 +29,8 @@ struct GameItem: Identifiable, Equatable {
         self.remote = remote
     }
 
-    /// The Sunshine app id when there is one, so per-game settings and the
-    /// last session saved before Sunlight still apply; "sunlight:steam/570"
-    /// otherwise.
+    /// The Sunshine app id for a Sunshine app; "sunlight:steam/570" for a
+    /// Sunlight game.
     var id: String {
         if let appID = app?.id { return appID }
         return Self.remoteID(remote?.key ?? SunlightGameKey(provider: "", id: ""))
@@ -53,7 +54,7 @@ struct GameItem: Identifiable, Equatable {
     }
 
     /// Names compared without case, accents, marks and punctuation, to
-    /// match a Sunshine app to a Sunlight game.
+    /// find the Sunshine app Sunlight names.
     static func matchKey(_ name: String) -> String {
         name.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
             .unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }

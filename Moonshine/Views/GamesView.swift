@@ -69,13 +69,13 @@ struct GamesView: View {
     private var marks: Bool { companion.supports("marks") }
     private var current: GameFilter {
         let f = filter ?? initialFilter
-        return f.isAvailable(companion: companion.isConnected, marks: marks) ? f : .all
+        return f.isAvailable(companion: companion.librarySource == .sunlight, marks: marks) ? f : .all
     }
     /// The chips shown: "Masqués" only when some game is hidden.
     private var shownFilters: [GameFilter] {
         GameFilter.allCases.filter { $0 != .hidden || !games(for: .hidden).isEmpty }
     }
-    private var filters: [GameFilter] { shownFilters.filter { $0.isAvailable(companion: companion.isConnected, marks: marks) } }
+    private var filters: [GameFilter] { shownFilters.filter { $0.isAvailable(companion: companion.librarySource == .sunlight, marks: marks) } }
     private var pcName: String { store.selectedHost?.name ?? "le PC" }
 
     /// The PC's games by name, without Desktop and Big Picture (top bar modes).
@@ -234,7 +234,7 @@ struct GamesView: View {
         case .favorites: return "Aucun favori : ajoute-en depuis la page d'un jeu."
         case .hidden: return "Aucun jeu masqué."
         default:
-            if companion.isLoading { return "Chargement de la bibliothèque…" }
+            if companion.isLoading || companion.librarySource == .waiting { return "Chargement de la bibliothèque…" }
             return "Aucun jeu sur \(pcName)."
         }
     }
@@ -255,7 +255,7 @@ struct GamesView: View {
     private func chip(_ item: GameFilter) -> some View {
         let selected = current == item
         let focused = hasFocus && focus == .filter(item)
-        let available = item.isAvailable(companion: companion.isConnected, marks: marks)
+        let available = item.isAvailable(companion: companion.librarySource == .sunlight, marks: marks)
         let count = available ? games(for: item).count : nil
         return Button { choose(item) } label: {
             HStack(spacing: 6) {
@@ -336,7 +336,7 @@ struct GamesView: View {
     }
 
     private func choose(_ item: GameFilter) {
-        guard item.isAvailable(companion: companion.isConnected, marks: marks) else { return }
+        guard item.isAvailable(companion: companion.librarySource == .sunlight, marks: marks) else { return }
         withAnimation(.easeInOut(duration: 0.2)) { filter = item }
     }
 
