@@ -50,7 +50,6 @@ struct SettingsView: View {
                     .scrollIndicators(.hidden)
                     .onChange(of: focus) { _, i in withAnimation { proxy.scrollTo(i, anchor: .center) } }
                 }
-                HStack { Spacer(); HintBar(hints: [("◀▶", "Changer"), ("A", "Valider"), ("B", "Retour")]); Spacer() }
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 8)

@@ -53,10 +53,6 @@ struct ArtworkSettingsView: View {
             }
             .scrollIndicators(.hidden)
             .scrollDismissesKeyboard(.interactively)
-            .safeAreaInset(edge: .bottom) {
-                HStack { Spacer(); HintBar(hints: [("A", "Saisir"), ("Y", "Coller"), ("☰", "Enregistrer"), ("B", "Retour")]); Spacer() }
-                    .padding(.bottom, 8)
-            }
         }
         .onAppear { key = artwork.apiKey }
         .onPad(.artwork, perform: handle)

@@ -189,13 +189,6 @@ struct GamesView: View {
                         }
                     }
                 }
-                if !embedded {
-                    VStack {
-                        Spacer()
-                        HintBar(hints: [("A", "Ouvrir"), ("X", "Jouer"), ("L1 R1", "Filtre"), ("B", "Retour")])
-                            .padding(.bottom, 8)
-                    }
-                }
             }
             .onAppear { columns = cols }
             .onChange(of: cols) { _, new in columns = new }

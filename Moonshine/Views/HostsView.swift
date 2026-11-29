@@ -40,7 +40,6 @@ struct HostsView: View {
                     .scrollIndicators(.hidden)
                     .onChange(of: focus) { _, i in withAnimation { proxy.scrollTo(i, anchor: .center) } }
                 }
-                HStack { Spacer(); HintBar(hints: [("A", "Choisir"), ("X", "Réveiller"), ("Y", "Supprimer"), ("B", "Retour")]); Spacer() }
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 8)
@@ -158,7 +157,6 @@ struct PairingView: View {
                         .background(Capsule().fill(Theme.accent))
                 }
                 .buttonStyle(.plain)
-                HintBar(hints: [("B", isFailed ? "Fermer" : "Annuler")])
             }
             .padding(24)
         }

@@ -88,10 +88,6 @@ struct CompanionView: View {
                 .scrollDismissesKeyboard(.interactively)
                 .onChange(of: focus) { _, i in withAnimation { proxy.scrollTo(i, anchor: .center) } }
             }
-            .safeAreaInset(edge: .bottom) {
-                HStack { Spacer(); HintBar(hints: [("A", "Choisir"), ("B", isPairing ? "Annuler" : "Retour")]); Spacer() }
-                    .padding(.bottom, 8)
-            }
         }
         .onPad(.companion, perform: handle)
         // Leaving the screen withdraws a PIN still waiting on the PC.

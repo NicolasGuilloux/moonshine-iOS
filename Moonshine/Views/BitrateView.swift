@@ -66,7 +66,6 @@ struct BitrateView: View {
                     .scrollIndicators(.hidden)
                     .onChange(of: focus) { _, i in withAnimation { proxy.scrollTo(i, anchor: .center) } }
                 }
-                HStack { Spacer(); HintBar(hints: [("A", "Choisir"), ("◀▶", "Ajuster"), ("L1 R1", "±10"), ("B", "Retour")]); Spacer() }
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 8)

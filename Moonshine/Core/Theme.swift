@@ -85,7 +85,7 @@ extension View {
     }
 }
 
-/// Button glyphs shown in the hint bar.
+/// A controller button glyph, shown inside buttons when a controller is connected.
 struct PadGlyph: View {
     let label: String
     var body: some View {
@@ -95,42 +95,5 @@ struct PadGlyph: View {
             .frame(minWidth: 22, minHeight: 22)
             .padding(.horizontal, label.count > 1 ? 5 : 0)
             .background(Capsule().fill(Color.white.opacity(0.9)))
-    }
-}
-
-struct HintBar: View {
-    let hints: [(String, String)]
-    @ObservedObject private var pad = Gamepad.shared
-
-    var body: some View {
-        if pad.isConnected {
-            // The bar never grows past the width it is offered: a bar wider
-            // than the screen widens the whole screen's layout past its edges.
-            // Fall back to a tighter bar, then to the buttons alone.
-            ViewThatFits(in: .horizontal) {
-                bar(spacing: 14, padding: 18, font: .footnote, labels: true)
-                bar(spacing: 9, padding: 12, font: .caption, labels: true)
-                bar(spacing: 6, padding: 10, font: .caption2, labels: true)
-                bar(spacing: 9, padding: 12, font: .caption, labels: false)
-            }
-        }
-    }
-
-    private func bar(spacing: CGFloat, padding: CGFloat, font: Font, labels: Bool) -> some View {
-        HStack(spacing: spacing) {
-            ForEach(Array(hints.enumerated()), id: \.offset) { _, hint in
-                HStack(spacing: 5) {
-                    PadGlyph(label: hint.0).fixedSize()
-                    if labels {
-                        Text(hint.1).font(font.weight(.semibold)).foregroundStyle(Theme.textDim)
-                            .lineLimit(1).fixedSize()
-                    }
-                }
-            }
-        }
-        .padding(.horizontal, padding)
-        .padding(.vertical, 10)
-        .background(.ultraThinMaterial, in: Capsule())
-        .environment(\.colorScheme, .dark)
     }
 }

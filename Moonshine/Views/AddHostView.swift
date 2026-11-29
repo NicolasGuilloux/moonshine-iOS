@@ -50,7 +50,6 @@ struct AddHostView: View {
                 .buttonStyle(.plain)
                 .disabled(!canSubmit)
                 Spacer(minLength: 0)
-                HStack { Spacer(); HintBar(hints: [("A", "Saisir"), ("☰", "Ajouter"), ("B", "Retour")]); Spacer() }
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 8)
