@@ -199,13 +199,19 @@ struct LibraryView: View {
 
             Spacer(minLength: 12)
 
-            HStack(spacing: 2) {
-                modeButton(app: store.bigPictureApp, symbol: "gamecontroller", label: "Lancer le mode Big Picture", focused: focus == .bigPicture)
-                modeButton(app: store.desktopApp, symbol: "desktopcomputer", label: "Lancer le mode Desktop", focused: focus == .desktop)
+            if modeAvailable(.bigPicture) || modeAvailable(.desktop) {
+                HStack(spacing: 2) {
+                    if modeAvailable(.bigPicture) {
+                        modeButton(.bigPicture, symbol: "gamecontroller", label: "Lancer le mode Big Picture", focused: focus == .bigPicture)
+                    }
+                    if modeAvailable(.desktop) {
+                        modeButton(.desktop, symbol: "desktopcomputer", label: "Lancer le mode Desktop", focused: focus == .desktop)
+                    }
+                }
+                .padding(3)
+                .glass(Capsule(), tint: 0.10, border: 0.22)
+                .shadow(color: .black.opacity(0.25), radius: 12, y: 8)
             }
-            .padding(3)
-            .glass(Capsule(), tint: 0.10, border: 0.22)
-            .shadow(color: .black.opacity(0.25), radius: 12, y: 8)
         }
     }
 
@@ -227,10 +233,47 @@ struct LibraryView: View {
         }
     }
 
-    /// Big Picture and Desktop launch the Sunshine apps of the same name;
-    /// greyed when the PC has no such app.
-    private func modeButton(app: TemporaryApp?, symbol: String, label: String, focused: Bool) -> some View {
-        Button { if let app { launcher?.launch(app) } } label: {
+    /// Sunshine's app for a top-bar button, as before Sunlight.
+    private func sunshineApp(_ button: ModeButton) -> TemporaryApp? {
+        button == .bigPicture ? store.bigPictureApp : store.desktopApp
+    }
+
+    /// Hidden when Sunlight lacks the shortcut (no Steam: no Big Picture).
+    private func modeAvailable(_ button: ModeButton) -> Bool {
+        companion.modeTarget(button) != .hidden
+    }
+
+    /// Shown and launchable (the controller skips greyed buttons).
+    private func modeUsable(_ button: ModeButton) -> Bool {
+        switch companion.modeTarget(button) {
+        case .sunlight: return true
+        case .sunshine: return sunshineApp(button) != nil
+        case .hidden: return false
+        }
+    }
+
+    /// Sunlight's shortcut, launched like a Sunlight game; else Sunshine's app.
+    private func launchMode(_ button: ModeButton) {
+        switch companion.modeTarget(button) {
+        case .sunlight(let shortcut):
+            guard let hostID = store.selectedHostID else { return }
+            launcher?.launch(GameItem(remote: shortcut, hostID: hostID))
+        case .sunshine:
+            if let app = sunshineApp(button) { launcher?.launch(app) }
+        case .hidden:
+            break
+        }
+    }
+
+    /// Big Picture and Desktop: Sunlight's shortcuts while it is connected
+    /// and lists them, else the Sunshine apps of the same name (greyed when
+    /// the PC has no such app).
+    private func modeButton(_ button: ModeButton, symbol: String, label: String, focused: Bool) -> some View {
+        let unavailable: Bool = {
+            if case .sunshine = companion.modeTarget(button) { return sunshineApp(button) == nil }
+            return false
+        }()
+        return Button { launchMode(button) } label: {
             Image(systemName: symbol)
                 .font(.system(size: 18, weight: .medium))
                 .foregroundStyle(focused ? Theme.onAccent : Theme.text)
@@ -240,7 +283,7 @@ struct LibraryView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
-        .comingSoon(app == nil)
+        .comingSoon(unavailable)
     }
 
     // MARK: Library tab
@@ -713,7 +756,7 @@ struct LibraryView: View {
     }
 
     private func handleTopBar(_ button: PadButton) {
-        let order: [HomeFocus] = [.host] + (store.bigPictureApp != nil ? [.bigPicture] : []) + (store.desktopApp != nil ? [.desktop] : [])
+        let order: [HomeFocus] = [.host] + (modeUsable(.bigPicture) ? [.bigPicture] : []) + (modeUsable(.desktop) ? [.desktop] : [])
         let i = order.firstIndex(of: focus) ?? 0
         switch button {
         case .left: focus = order[max(i - 1, 0)]
@@ -721,8 +764,8 @@ struct LibraryView: View {
         case .down: focus = defaultFocus(for: tab)
         case .a:
             switch focus {
-            case .bigPicture: if let app = store.bigPictureApp { launcher?.launch(app) }
-            case .desktop: if let app = store.desktopApp { launcher?.launch(app) }
+            case .bigPicture: launchMode(.bigPicture)
+            case .desktop: launchMode(.desktop)
             default: router.push(.hosts)
             }
         default: break

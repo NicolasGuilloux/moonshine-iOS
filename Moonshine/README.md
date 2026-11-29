@@ -75,8 +75,15 @@ Without it, Moonshine works as before, with Sunshine's apps only.
 - **Launching.** A Sunlight game is queued with `POST .../launch`, then
   Moonshine streams the Sunshine app Sunlight names (`Sunlight` by
   default), even when Sunshine also has an app of that name. Sunshine's
-  app list is still fetched for that, and for Desktop and Big Picture in
-  the top bar.
+  app list is still fetched for that.
+- **Desktop and Big Picture.** With a Sunlight that lists `shortcuts`, the
+  top-bar buttons launch its shortcuts (`GET /v1/shortcuts`, provider
+  `system`: `desktop`, `steam-bigpicture`) like a Sunlight game, and a
+  button is hidden when its shortcut is missing (no Steam: no Big Picture).
+  A running shortcut is closed without asking before another launch.
+  Shortcuts (`"kind": "shortcut"`) never appear in a game list. Without
+  Sunlight, or with an older one, the buttons use Sunshine's Desktop and
+  Big Picture apps.
 - **Artwork.** Sunlight serves the artwork and metadata (SteamGridDB is
   set up on the PC). Moonshine's own SteamGridDB key, on the Sunshine page
   (Options, Sunshine), is for PCs that only have Sunshine: the page is

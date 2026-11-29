@@ -83,6 +83,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 d = sys.argv[1]
 fingerprint = hashlib.sha256(open(os.path.join(d, "sunshine.der"), "rb").read()).hexdigest()
 tokens = {"tok"}
+game = {"provider": "steam", "id": "504230", "name": "Celeste", "installed": True}
+shortcuts = [
+    {"provider": "system", "id": "desktop", "name": "Bureau", "kind": "shortcut", "installed": True},
+    {"provider": "system", "id": "steam-bigpicture", "name": "Steam Big Picture", "kind": "shortcut", "installed": True},
+]
 lock = threading.Lock()
 
 def paired():
@@ -126,10 +131,17 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/v1/info":
             return self.send(200, {"name": "Fake PC", "id": "fake", "api_version": 2, "fingerprint": fingerprint,
                                    "tls_source": "sunshine", "paired": auth is not None,
-                                   "features": ["cancel", "unpair", "sunshine_pairing"]})
+                                   "features": ["cancel", "unpair", "sunshine_pairing", "shortcuts"]})
         if self.path == "/v1/me":
             if not auth: return self.unauthorized()
             return self.send(200, {"device": {"id": "sunshine:5d1e" if auth == "sunshine" else "c1", "name": "Test"}, "auth": auth})
+        if self.path == "/v1/shortcuts":
+            if not auth: return self.unauthorized()
+            return self.send(200, {"shortcuts": shortcuts})
+        if self.path == "/v1/games":
+            if not auth: return self.unauthorized()
+            # A shortcut slipped in, as if the server listed everything.
+            return self.send(200, {"games": [game, shortcuts[0]]})
         if self.path == "/v1/events":
             if not auth: return self.unauthorized()
             self.send_response(200)
@@ -144,6 +156,19 @@ class Handler(BaseHTTPRequestHandler):
                 time.sleep(0.05)
             self.close_connection = True
             return
+        self.send(404, {"error": {"code": "not_found", "message": "no such endpoint"}})
+
+    def do_POST(self):
+        auth, _ = self.identify()
+        length = int(self.headers.get("Content-Length") or 0)
+        if length: self.rfile.read(length)
+        if not auth: return self.unauthorized()
+        parts = self.path.split("/")
+        if len(parts) == 6 and parts[2] == "games" and parts[5] == "launch":
+            entry = next((g for g in [game] + shortcuts if g["provider"] == parts[3] and g["id"] == parts[4]), None)
+            if not entry: return self.send(404, {"error": {"code": "game_not_found", "message": "no such game"}})
+            return self.send(200, {"pending": {"provider": entry["provider"], "game_id": entry["id"], "name": entry["name"]},
+                                   "sunshine_app": "Sunlight", "running": []})
         self.send(404, {"error": {"code": "not_found", "message": "no such endpoint"}})
 
     def do_DELETE(self):
@@ -296,6 +321,25 @@ final class SunlightFakeServerTests: XCTestCase {
         } catch {
             guard case .http(409, "sunshine_paired", _)? = error as? SunlightError else { return XCTFail("\(error)") }
         }
+    }
+
+    func testShortcutsLaunchLikeGamesAndStayOutOfLists() async throws {
+        let client = client(identity: certificates.paired)
+        let info = try await client.info()
+        let shortcuts = try await client.shortcuts()
+        XCTAssertEqual(shortcuts.map(\.id), ["desktop", "steam-bigpicture"])
+        XCTAssertTrue(shortcuts.allSatisfy(\.isShortcut))
+        // The buttons use them while connected with the feature.
+        let usable = SunlightShortcuts.usable(shortcuts, connected: true, features: info.features)
+        guard case .sunlight(let desktop) = SunlightShortcuts.target(for: .desktop, shortcuts: usable) else { return XCTFail("desktop") }
+        // Launched through the standard endpoint, streamed through the app Sunlight names.
+        let answer = try await client.launch(desktop.key, timeoutSeconds: 30)
+        XCTAssertEqual(answer.sunshineApp, "Sunlight")
+        XCTAssertEqual(answer.pending?.gameID, "desktop")
+        XCTAssertEqual(server.requests.last?.path, "/v1/games/system/desktop/launch")
+        // Even if a server lists one with the games, the library never shows it.
+        let games = SunlightShortcuts.games(try await client.games())
+        XCTAssertEqual(games.map(\.name), ["Celeste"])
     }
 
     func testEventsUseTheIdentityAndEndWhenUnpairedInSunshine() async throws {

@@ -98,8 +98,12 @@ enum DemoData {
             SunlightLibrary(provider: "steam", path: "/mnt/games/SteamLibrary", totalBytes: 2_000 * gb, freeBytes: 612 * gb, games: 41),
             SunlightLibrary(provider: "steam", path: "/home/default/.local/share/Steam", totalBytes: 500 * gb, freeBytes: 38 * gb, games: 6),
         ])
+        let shortcuts = [
+            SunlightGame(provider: "system", id: "desktop", name: "Bureau", installed: true, kind: "shortcut"),
+            SunlightGame(provider: "system", id: "steam-bigpicture", name: "Steam Big Picture", installed: true, kind: "shortcut"),
+        ]
         companion.installDemo(hostID: "demo-1", record: record, games: games, downloads: downloads,
-                              capabilities: ["steam": all], details: [hades.key: hades], system: system)
+                              capabilities: ["steam": all], details: [hades.key: hades], system: system, shortcuts: shortcuts)
     }
 
     /// -MoonshineRoute game|hosts|addHost|settings|bitrate|pairing opens a screen.

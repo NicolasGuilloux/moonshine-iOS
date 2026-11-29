@@ -189,9 +189,12 @@ struct SunlightGame: Codable, Equatable, Identifiable {
     /// Sunlight's play history of the game ("activity").
     var activity: SunlightActivity?
     var details: SunlightDetails?
+    /// "game", or "shortcut" for a launchable entry that is not a game
+    /// (Desktop, Steam Big Picture: provider "system"). Missing: a game.
+    var kind: String?
 
     enum CodingKeys: String, CodingKey {
-        case provider, id, name, installed, owned, state, running, library, artwork, progress, platform, categories, tags, details
+        case provider, id, name, installed, owned, state, running, library, artwork, progress, platform, categories, tags, details, kind
         case favorite, hidden, activity
         case sizeOnDisk = "size_on_disk"
         case installDir = "install_dir"
@@ -209,6 +212,9 @@ struct SunlightGame: Codable, Equatable, Identifiable {
     }
 
     var currentState: SunlightGameState { state ?? (installed == true ? .installed : .notInstalled) }
+
+    /// Desktop or Big Picture: launched from the top bar, never listed.
+    var isShortcut: Bool { kind == "shortcut" }
 }
 
 struct SunlightActivity: Codable, Equatable {
@@ -292,6 +298,11 @@ struct SunlightMovie: Codable, Equatable {
 
 struct SunlightGamesResponse: Decodable {
     var games: [SunlightGame]
+}
+
+/// GET /v1/shortcuts ("shortcuts").
+struct SunlightShortcutsResponse: Decodable {
+    var shortcuts: [SunlightGame]
 }
 
 // MARK: - Providers

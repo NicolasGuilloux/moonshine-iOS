@@ -69,6 +69,9 @@ final class CompanionStore: ObservableObject {
     @Published private(set) var system: SunlightSystem?
     /// Disks and libraries from GET /v1/libraries, on servers that have it.
     @Published private(set) var libraries: SunlightLibraries?
+    /// Desktop and Big Picture as Sunlight launches them (GET /v1/shortcuts,
+    /// "shortcuts"); nil without the feature or before it answered.
+    @Published private(set) var shortcuts: [SunlightGame]?
     /// Full games (with details) fetched for their page.
     @Published private(set) var details: [SunlightGameKey: SunlightGame] = [:]
     /// The library of the selected PC: Sunlight's games, or Sunshine's
@@ -201,6 +204,7 @@ final class CompanionStore: ObservableObject {
         loadedHostID = nil
         startWaiting()
         games = []
+        shortcuts = nil
         downloads = [:]
         sessions = []
         details = [:]
@@ -520,6 +524,7 @@ final class CompanionStore: ObservableObject {
                 authMode = nil
                 loadedHostID = nil
                 games = []
+                shortcuts = nil
                 downloads = [:]
                 status = .unpaired
                 rebuildItems()
@@ -557,7 +562,7 @@ final class CompanionStore: ObservableObject {
             async let downloads = client.downloads()
             let (list, providerList, active) = try await (games, providers, downloads)
             guard self.client === client else { return }
-            self.games = list
+            self.games = SunlightShortcuts.games(list)
             loadedHostID = connectedHostID
             capabilities = Dictionary(providerList.map { ($0.id, $0.capabilities ?? SunlightCapabilities()) },
                                       uniquingKeysWith: { a, _ in a })
@@ -566,6 +571,13 @@ final class CompanionStore: ObservableObject {
             if let sessions = try? await client.sessions().sessions { self.sessions = sessions }
             system = try? await client.system()
             if supports("libraries") { libraries = try? await client.libraries() }
+            if supports(SunlightShortcuts.feature) {
+                let list = try? await client.shortcuts()
+                guard self.client === client else { return }
+                shortcuts = list
+            } else {
+                shortcuts = nil
+            }
             rebuildItems()
         } catch {
             guard self.client === client, let hostID = connectedHostID else { return }
@@ -745,7 +757,18 @@ final class CompanionStore: ObservableObject {
     }
 
     func item(for key: SunlightGameKey) -> GameItem? {
-        items.first { $0.key == key }
+        if let item = items.first(where: { $0.key == key }) { return item }
+        // Desktop or Big Picture started through Sunlight.
+        guard let hostID, let shortcut = shortcuts?.first(where: { $0.key == key }) else { return nil }
+        return GameItem(remote: shortcut, hostID: hostID)
+    }
+
+    /// What a top-bar button launches: Sunlight's shortcut while the PC's
+    /// Sunlight is connected and lists "shortcuts", else Sunshine's app.
+    func modeTarget(_ button: ModeButton) -> ModeTarget {
+        let connected = hostID != nil && isConnected && connectedHostID == hostID
+        return SunlightShortcuts.target(for: button, shortcuts: SunlightShortcuts.usable(shortcuts, connected: connected,
+                                                                                       features: info?.features))
     }
 
     /// The Sunshine app that starts queued games, if the PC has it.
@@ -1073,14 +1096,16 @@ final class CompanionStore: ObservableObject {
     /// Screenshots and UI work without a PC (-MoonshineDemo -MoonshineSunlight).
     func installDemo(hostID: String, record: CompanionRecord, games: [SunlightGame], downloads: [SunlightDownload],
                      capabilities: [String: SunlightCapabilities], details: [SunlightGameKey: SunlightGame],
-                     system: SunlightSystem) {
+                     system: SunlightSystem, shortcuts: [SunlightGame]) {
         records[hostID] = record
         connectedHostID = hostID
         client = SunlightClient(endpoint: record.endpoint, fingerprint: record.fingerprint, token: nil)
         status = .connected
         info = SunlightInfo(name: record.name, id: record.serverID, version: record.version, apiVersion: 2,
-                            features: ["cancel", "unpair", "activity", "marks", "libraries", "launch_options", "release_date_iso"])
+                            features: ["cancel", "unpair", "activity", "marks", "libraries", "launch_options", "release_date_iso",
+                                       SunlightShortcuts.feature])
         self.games = games
+        self.shortcuts = shortcuts
         self.downloads = Dictionary(downloads.map { ($0.key, $0) }, uniquingKeysWith: { _, b in b })
         self.capabilities = capabilities
         providerNames = ["steam": "Steam", "lichii": "Lichii"]

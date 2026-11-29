@@ -52,7 +52,8 @@ final class StreamLauncher {
     /// Bumped on cancel, so a quit that returns late does not launch.
     private var generation = 0
 
-    /// A Sunshine app of the top bar (Desktop, Big Picture).
+    /// A Sunshine app of the top bar (Desktop, Big Picture), without a
+    /// Sunlight that offers them as shortcuts.
     func launch(_ app: TemporaryApp, bitrateKbps: Int? = nil) {
         launch(GameItem(app: app), bitrateKbps: bitrateKbps)
     }
@@ -82,12 +83,15 @@ final class StreamLauncher {
                 begin(item, bitrateKbps: bitrateKbps, resume: true)
                 return
             }
-            let noSession = !companion.sessions.contains { $0.isLive }
+            let live = companion.sessions.filter(\.isLive)
+            let noSession = live.isEmpty
             if companion.session(for: key) != nil || (noSession && item.remote?.running == true) {
                 begin(item, bitrateKbps: bitrateKbps, resume: true)
-            } else if noSession {
-                // The Sunlight app runs without a game: nothing to lose.
-                closeThenLaunch(item, closing: streamApp.name ?? CompanionStore.defaultSunshineApp, bitrateKbps: bitrateKbps)
+            } else if noSession || live.allSatisfy({ $0.key.provider == SunlightShortcuts.provider }) {
+                // The Sunlight app runs without a game, or shows the desktop
+                // or Big Picture (modes, closed without asking): nothing to lose.
+                let closing = live.first.flatMap { companion.item(for: $0.key)?.name } ?? streamApp.name ?? CompanionStore.defaultSunshineApp
+                closeThenLaunch(item, closing: closing, bitrateKbps: bitrateKbps)
             } else {
                 store.switchRequest = SwitchRequest(item: item, running: companion.sessionItem, bitrateKbps: bitrateKbps)
             }

@@ -310,6 +310,11 @@ final class SunlightClient {
                       as: SunlightGamesResponse.self).games
     }
 
+    /// Desktop and Steam Big Picture as Sunlight launches them ("shortcuts").
+    func shortcuts() async throws -> [SunlightGame] {
+        try await get("v1/shortcuts", as: SunlightShortcutsResponse.self).shortcuts
+    }
+
     func game(_ key: SunlightGameKey, language: String?, details: Bool = true) async throws -> SunlightGame {
         var query: [URLQueryItem] = []
         if let language { query.append(URLQueryItem(name: "lang", value: language)) }
