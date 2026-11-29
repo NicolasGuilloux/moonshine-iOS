@@ -50,6 +50,8 @@ private struct OptionRow {
     let value: String
     var action: (() -> Void)?
     var soon = false
+    /// False for a row that switches its value in place.
+    var chevron = true
 }
 
 struct LibraryView: View {
@@ -58,6 +60,7 @@ struct LibraryView: View {
     @EnvironmentObject private var router: Router
     @EnvironmentObject private var artwork: ArtworkStore
     @EnvironmentObject private var companion: CompanionStore
+    @AppStorage(LibraryHero.styleKey) private var heroStyle = LibraryHero.Style.smart.rawValue
     @Environment(\.launcher) private var launcher
 
     @SwiftUI.State private var tab: HomeTab = .home
@@ -419,6 +422,15 @@ struct LibraryView: View {
                       action: { router.push(.bitrate(hostID: nil, appID: nil)) }),
             OptionRow(title: "Qualité du stream", value: "\(prefs.resolutionLabel) · \(prefs.framerate) i/s",
                       action: { router.push(.settings) }),
+            // Home's hero: the game's background, or its cover without the
+            // logo (Sunlight's portrait_clean) when it has one.
+            OptionRow(title: "Image de l'accueil",
+                      value: heroStyle == LibraryHero.Style.cover.rawValue ? "Jaquette sans logo" : "Fond du jeu",
+                      action: {
+                          heroStyle = heroStyle == LibraryHero.Style.cover.rawValue
+                              ? LibraryHero.Style.smart.rawValue : LibraryHero.Style.cover.rawValue
+                      },
+                      chevron: false),
             // SteamGridDB: for PCs that only have Sunshine. Greyed while the
             // PC's Sunlight serves the artwork.
             OptionRow(title: sunshine.title,
@@ -554,7 +566,7 @@ struct LibraryView: View {
                 let rows = optionRows
                 GlassList {
                     ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
-                        GlassListRow(title: row.title, value: row.value, chevron: row.action != nil,
+                        GlassListRow(title: row.title, value: row.value, chevron: row.action != nil && row.chevron,
                                      focused: focus == .option(index), last: index == rows.count - 1)
                             .onTapGesture { focus = .option(index); row.action?() }
                             .comingSoon(row.soon)
@@ -977,13 +989,19 @@ struct SectionHeader: View {
 /// The selected game over its full-bleed artwork, like the Mac launcher:
 /// SteamGridDB hero (else the cover, blurred), logo, last session, Play.
 struct LibraryHero: View {
-    enum Style { case center, smart, cover }
-    /// Review aid: -MoonshineHeroStyle center|smart|cover.
-    static let style: Style = {
+    /// The art: the hero centered (review only), the hero framed on its
+    /// subject, or the cover without its logo (Options, "Image de
+    /// l'accueil").
+    enum Style: String { case center, smart, cover }
+    static let styleKey = "ms.heroStyle"
+    /// Review aid: -MoonshineHeroStyle center|smart|cover, over the option.
+    static let argumentStyle: Style? = {
         let args = ProcessInfo.processInfo.arguments
-        guard let i = args.firstIndex(of: "-MoonshineHeroStyle"), i + 1 < args.count else { return .smart }
-        switch args[i + 1] { case "center": return .center; case "cover": return .cover; default: return .smart }
+        guard let i = args.firstIndex(of: "-MoonshineHeroStyle"), i + 1 < args.count else { return nil }
+        return Style(rawValue: args[i + 1]) ?? .smart
     }()
+    @AppStorage(LibraryHero.styleKey) private var storedStyle = Style.smart.rawValue
+    private var style: Style { Self.argumentStyle ?? Style(rawValue: storedStyle) ?? .smart }
 
     let item: GameItem
     let running: Bool
@@ -1059,10 +1077,12 @@ struct LibraryHero: View {
 
     @ViewBuilder
     private func art(hero: UIImage?) -> some View {
-        let style = Self.style
+        let style = self.style
         // The logo (or name) sits over the art: covers without their logo.
-        if style == .cover, let cover = artwork.logoFreeCover(for: item, companion: companion) {
-            cover.fill
+        // A game without a clean cover keeps its hero.
+        if style == .cover, let cover = artwork.logoFreeCover(for: item, companion: companion), cover.source == .clean {
+            // Framed on its subject: the hero is much wider than a cover.
+            FocusedFill(image: cover.image)
         } else if let hero {
             if style == .center {
                 Color.clear.overlay { Image(uiImage: hero).resizable().scaledToFill() }.clipped()
