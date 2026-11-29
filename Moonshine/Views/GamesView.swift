@@ -162,7 +162,6 @@ struct GamesView: View {
                                         GridCover(item: item, running: companion.isRunning(item),
                                                   label: companion.lastPlayedLabel(item),
                                                   focused: hasFocus && focus == .game(index))
-                                            .id(index)
                                             .onTapGesture { focus = .game(index); open(item) }
                                     }
                                 }
@@ -180,7 +179,7 @@ struct GamesView: View {
                     .onChange(of: focus) { _, new in
                         withAnimation(.easeOut(duration: 0.25)) {
                             switch new {
-                            case .game(let i): proxy.scrollTo(i, anchor: .center)
+                            case .game(let i): if list.indices.contains(i) { proxy.scrollTo(list[i].id, anchor: .center) }
                             case .filter: proxy.scrollTo("filters", anchor: .center)
                             case .category: proxy.scrollTo("categories", anchor: .center)
                             case .tag: proxy.scrollTo("tags", anchor: .center)

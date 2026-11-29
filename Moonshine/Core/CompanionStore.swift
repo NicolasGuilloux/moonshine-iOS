@@ -676,7 +676,9 @@ final class CompanionStore: ObservableObject {
         let apps = host.appList.compactMap { $0 as? TemporaryApp }.filter { !$0.hidden }
         var result: [GameItem] = []
         if !games.isEmpty, connectedHostID == host.uuid {
-            let launcher = GameItem.matchKey(record?.sunshineApp ?? Self.defaultSunshineApp)
+            // Sunlight lists the games: Sunshine's own apps are used only
+            // to stream the Sunlight games they match, and are not shown
+            // otherwise (Desktop and Big Picture stay in the top bar).
             var appsByName: [String: TemporaryApp] = [:]
             for app in apps { appsByName[GameItem.matchKey(app.name ?? "")] = app }
             var used = Set<ObjectIdentifier>()
@@ -688,9 +690,6 @@ final class CompanionStore: ObservableObject {
                 } else {
                     result.append(GameItem(remote: game, hostID: host.uuid))
                 }
-            }
-            for app in apps where !used.contains(ObjectIdentifier(app)) && GameItem.matchKey(app.name ?? "") != launcher {
-                result.append(GameItem(app: app))
             }
         } else {
             result = store.games.map { GameItem(app: $0) }

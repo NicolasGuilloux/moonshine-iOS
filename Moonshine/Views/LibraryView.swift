@@ -286,7 +286,6 @@ struct LibraryView: View {
                                                    label: companion.lastPlayedLabel(app),
                                                    focused: focus == .game(index),
                                                    selected: app.id == heroGame?.id)
-                                            .id(index)
                                             .onTapGesture { pick(app, at: index) }
                                     }
                                 }
@@ -307,7 +306,7 @@ struct LibraryView: View {
                 .onChange(of: focus) { _, new in
                     withAnimation(.easeOut(duration: 0.25)) {
                         switch new {
-                        case .game(let i): proxy.scrollTo(i, anchor: .center)
+                        case .game(let i): if shelf.indices.contains(i) { proxy.scrollTo(shelf[i].id, anchor: .center) }
                         case .featured: proxy.scrollTo("hero", anchor: .top)
                         case .installedHeader: proxy.scrollTo("installedHeader", anchor: .center)
                         default: break
@@ -515,7 +514,6 @@ struct LibraryView: View {
                         ForEach(Array(list.enumerated()), id: \.element.id) { index, app in
                             Button { open(app) } label: { resultRow(app, focused: focus == .result(index)) }
                                 .buttonStyle(.plain)
-                                .id(index)
                         }
                         if list.isEmpty {
                             Text("Aucun jeu ne correspond sur \(pcName).")
@@ -532,7 +530,7 @@ struct LibraryView: View {
                 .scrollIndicators(.hidden)
                 .scrollDismissesKeyboard(.interactively)
                 .onChange(of: focus) { _, new in
-                    if case .result(let i) = new { withAnimation { proxy.scrollTo(i, anchor: .center) } }
+                    if case .result(let i) = new, results.indices.contains(i) { withAnimation { proxy.scrollTo(results[i].id, anchor: .center) } }
                 }
             }
         }
