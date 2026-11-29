@@ -411,6 +411,7 @@ struct LibraryView: View {
     private var optionRows: [OptionRow] {
         let host = store.selectedHost
         let key = artwork.apiKey
+        let sunshine = SunshineSettingsText()
         return [
             OptionRow(title: "Machine par défaut",
                       value: host.map { [$0.name, $0.activeAddress].compactMap { $0 }.joined(separator: " · ") } ?? "Aucune",
@@ -419,9 +420,11 @@ struct LibraryView: View {
                       action: { router.push(.bitrate(hostID: nil, appID: nil)) }),
             OptionRow(title: "Qualité du stream", value: "\(prefs.resolutionLabel) · \(prefs.framerate) i/s",
                       action: { router.push(.settings) }),
-            OptionRow(title: "Clé API SteamGridDB", value: key.isEmpty ? "Non configurée" : "•••• \(key.suffix(4))",
-                      action: { router.push(.artwork) }),
-            OptionRow(title: "Artworks", value: artwork.isEnabled ? "Grilles, héros, logos" : "Désactivés"),
+            // SteamGridDB: for PCs that only have Sunshine.
+            OptionRow(title: sunshine.title,
+                      value: sunshine.rowValue(managedBySunlight: host.map { companion.servesArtwork(hostID: $0.uuid) } ?? false,
+                                               keySuffix: key.isEmpty ? nil : String(key.suffix(4))),
+                      action: { router.push(.sunshine) }),
             OptionRow(title: "Sunlight", value: companionLabel, action: { router.push(.companion) }),
             OptionRow(title: "Actualisation", value: "Toutes les 5 min", soon: true),
             OptionRow(title: "Wake-on-LAN", value: "Activé", soon: true),
@@ -902,7 +905,7 @@ struct LibraryHero: View {
                 .padding(.leading, insets.leading)
                 .padding(.bottom, insets.bottom)
 
-            if hero != nil, artwork.heroIsFromSteamGridDB(item) {
+            if hero != nil, artwork.heroIsFromSteamGridDB(item, companion: companion) {
                 Text("Artwork · SteamGridDB")
                     .font(.system(size: 10))
                     .foregroundStyle(Color.white.opacity(0.5))

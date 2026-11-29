@@ -6,7 +6,7 @@
 import SwiftUI
 
 private enum Setting: CaseIterable {
-    case bitrate, artwork, resolution, framerate, codec, hdr, audio, audioOnPC, optimize, multiController, swapAB, framePacing, stats, about
+    case bitrate, resolution, framerate, codec, hdr, audio, audioOnPC, optimize, multiController, swapAB, framePacing, stats, about
 
     /// Settings picked from a dropdown list.
     var isChoice: Bool { [.resolution, .framerate, .codec, .audio].contains(self) }
@@ -15,12 +15,12 @@ private enum Setting: CaseIterable {
 struct SettingsView: View {
     @EnvironmentObject private var prefs: StreamPrefs
     @EnvironmentObject private var router: Router
-    @EnvironmentObject private var artwork: ArtworkStore
 
     @SwiftUI.State private var focus = 0
 
-    // The default bitrate and the SteamGridDB key live in the Options tab.
-    private let rows = Setting.allCases.filter { $0 != .bitrate && $0 != .artwork }
+    // The default bitrate lives in the Options tab; SteamGridDB in the
+    // Sunshine page.
+    private let rows = Setting.allCases.filter { $0 != .bitrate }
     private let framerates = [30, 60, 90, 120]
     private let codecs: [(UInt32, String)] = [(0, "Auto"), (1, "H.264"), (2, "HEVC"), (3, "AV1")]
     private let audios: [(Int, String)] = [(2, "Stéréo"), (6, "5.1"), (8, "7.1")]
@@ -63,11 +63,6 @@ struct SettingsView: View {
         switch setting {
         case .bitrate:
             MenuRow(symbol: "speedometer", title: "Débit par défaut", subtitle: BitrateFormat.label(prefs.bitrateKbps), focused: focused) {
-                Image(systemName: "chevron.right").foregroundStyle(Theme.textDim)
-            }
-        case .artwork:
-            MenuRow(symbol: "photo.stack.fill", title: "Jaquettes SteamGridDB",
-                    subtitle: artwork.isEnabled ? "Activées" : "Ajoute une clé d'API gratuite", focused: focused) {
                 Image(systemName: "chevron.right").foregroundStyle(Theme.textDim)
             }
         case .resolution:
@@ -118,7 +113,6 @@ struct SettingsView: View {
 
     private func activate(_ setting: Setting) {
         if setting == .bitrate { router.push(.bitrate(hostID: nil, appID: nil)); return }
-        if setting == .artwork { router.push(.artwork); return }
         change(setting, by: 1, wrap: true)
     }
 
@@ -148,7 +142,7 @@ struct SettingsView: View {
         case .swapAB: prefs.swapABXY.toggle()
         case .framePacing: prefs.framePacing.toggle()
         case .stats: prefs.statsOverlay.toggle()
-        case .about, .artwork: return
+        case .about: return
         }
         prefs.save()
     }

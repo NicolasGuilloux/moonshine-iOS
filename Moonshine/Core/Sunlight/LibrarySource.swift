@@ -47,4 +47,12 @@ enum LibrarySource: Equatable {
             return .sunshine
         }
     }
+
+    /// Sunlight serves the artwork and metadata (SteamGridDB on the PC):
+    /// the app's own SteamGridDB lookups are for PCs that only have
+    /// Sunshine. `sunlightConnected`: the PC's Sunlight is connected and
+    /// authenticated, so it is the one serving the artwork.
+    static func usesOwnSteamGridDB(sunlightConnected: Bool, hasKey: Bool) -> Bool {
+        hasKey && !sunlightConnected
+    }
 }

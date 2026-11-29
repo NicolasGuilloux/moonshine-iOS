@@ -181,6 +181,12 @@ final class CompanionStore: ObservableObject {
 
     var isConnected: Bool { status == .connected }
 
+    /// The PC's Sunlight is connected and authenticated: it serves the
+    /// artwork and metadata, so Moonshine's own SteamGridDB stays off.
+    func servesArtwork(hostID: String) -> Bool {
+        isConnected && hostID == self.hostID && connectedHostID == hostID
+    }
+
     /// The server lists the addition in /v1/info `features`.
     func supports(_ feature: String) -> Bool { info?.features?.contains(feature) ?? false }
 

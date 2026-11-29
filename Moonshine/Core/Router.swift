@@ -16,7 +16,8 @@ enum Route: Hashable {
     case addHost
     case pairing
     case settings
-    case artwork
+    /// What the app needs when the PC only has Sunshine (SteamGridDB).
+    case sunshine
     case bitrate(hostID: String?, appID: String?)
     /// Sunlight, the companion of the selected PC: status, pairing, address.
     case companion

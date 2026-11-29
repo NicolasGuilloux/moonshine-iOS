@@ -19,7 +19,7 @@ art and the stream view.
   live library, actions); `GameItem` is a Sunlight game or a Sunshine app,
   never both (`LibrarySource` picks the list); `Keychain` keeps the tokens.
 - `Views/`: library, game page, downloads, Sunlight, PCs, pairing, add a PC
-  (on-screen keyboard), settings, bitrate.
+  (on-screen keyboard), settings, the Sunshine page (SteamGridDB), bitrate.
 - `Bridge/`: Objective-C helpers. `MSStreamConfigFactory` builds the stream
   configuration (ported from `MainFrameViewController`) and creates the
   stream view controller, whose header cannot be in the bridging header.
@@ -77,6 +77,11 @@ Without it, Moonshine works as before, with Sunshine's apps only.
   default), even when Sunshine also has an app of that name. Sunshine's
   app list is still fetched for that, and for Desktop and Big Picture in
   the top bar.
+- **Artwork.** Sunlight serves the artwork and metadata (SteamGridDB is
+  set up on the PC). Moonshine's own SteamGridDB key, on the Sunshine page
+  (Options, Sunshine), is for PCs that only have Sunshine: the page is
+  greyed out and the app's own lookups stop while the PC's Sunlight is
+  connected.
 - **Optional features.** Cancel, unpair, play history, favorites and hidden
   games, disk space and launch options are used only when `/v1/info` lists
   them in `features`, and actions a provider cannot do (pause, update for

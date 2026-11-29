@@ -288,8 +288,15 @@ extension HostStore {
 }
 
 extension ArtworkStore {
-    /// Sunlight's artwork first (its own, or SteamGridDB's found on the
-    /// PC), then SteamGridDB by name with the key set in Moonshine.
+    /// Moonshine looks games up on SteamGridDB itself only for PCs that have
+    /// just Sunshine: a connected Sunlight serves the artwork (SteamGridDB
+    /// is set up on the PC).
+    func usesOwnSteamGridDB(for item: GameItem, companion: CompanionStore) -> Bool {
+        LibrarySource.usesOwnSteamGridDB(sunlightConnected: companion.servesArtwork(hostID: item.hostID), hasKey: isEnabled)
+    }
+
+    /// Sunlight's artwork (its own, or SteamGridDB's found on the PC); for
+    /// a PC with just Sunshine, SteamGridDB by name with Moonshine's key.
     func image(_ kind: Kind, for item: GameItem, companion: CompanionStore) -> UIImage? {
         let art = item.remote?.artwork
         let value: String?
@@ -303,11 +310,13 @@ extension ArtworkStore {
             // Still loading: wait for it rather than flash another image.
             if !hasFailed(source.url) { return nil }
         }
+        guard usesOwnSteamGridDB(for: item, companion: companion) else { return nil }
         return image(kind, for: item.name)
     }
 
     /// True when the hero of `item` comes from Moonshine's SteamGridDB key.
-    func heroIsFromSteamGridDB(_ item: GameItem) -> Bool {
-        (item.remote?.artwork?.hero ?? "").isEmpty && image(.hero, for: item.name) != nil
+    func heroIsFromSteamGridDB(_ item: GameItem, companion: CompanionStore) -> Bool {
+        usesOwnSteamGridDB(for: item, companion: companion)
+            && (item.remote?.artwork?.hero ?? "").isEmpty && image(.hero, for: item.name) != nil
     }
 }

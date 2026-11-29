@@ -1,7 +1,8 @@
 import XCTest
 @testable import SunlightKit
 
-/// Sunlight replaces Sunshine's app list.
+/// Sunlight replaces Sunshine's app list; SteamGridDB is the app's own
+/// only for PCs that have just Sunshine.
 final class LibrarySourceTests: XCTestCase {
     private let limit = LibrarySource.waitLimit
 
@@ -37,5 +38,41 @@ final class LibrarySourceTests: XCTestCase {
     func testTheWaitIsShort() {
         XCTAssertGreaterThan(limit, 1)
         XCTAssertLessThanOrEqual(limit, 5)
+    }
+
+    // MARK: SteamGridDB
+
+    func testSteamGridDBIsOffWhenSunlightIsPresent() {
+        XCTAssertFalse(LibrarySource.usesOwnSteamGridDB(sunlightConnected: true, hasKey: true))
+        XCTAssertFalse(LibrarySource.usesOwnSteamGridDB(sunlightConnected: true, hasKey: false))
+    }
+
+    func testSteamGridDBWorksAsBeforeWithoutSunlight() {
+        XCTAssertTrue(LibrarySource.usesOwnSteamGridDB(sunlightConnected: false, hasKey: true))
+        XCTAssertFalse(LibrarySource.usesOwnSteamGridDB(sunlightConnected: false, hasKey: false))
+    }
+
+    // MARK: The Sunshine page
+
+    func testSunshinePageInFrenchAndEnglish() {
+        let fr = SunshineSettingsText(languages: ["fr-FR", "en-US"])
+        let en = SunshineSettingsText(languages: ["en-GB"])
+        XCTAssertEqual(fr.title, "Sunshine")
+        XCTAssertEqual(en.title, "Sunshine")
+        XCTAssertEqual(fr.managedBySunlight,
+                       "Sunlight fournit déjà les jaquettes et les métadonnées (SteamGridDB est géré par Sunlight).")
+        XCTAssertTrue(en.managedBySunlight.hasPrefix("Sunlight already provides"))
+        XCTAssertNotEqual(fr.intro, en.intro)
+        // Any other language: English.
+        XCTAssertFalse(SunshineSettingsText(languages: ["de-DE"]).french)
+        XCTAssertFalse(SunshineSettingsText(languages: []).french)
+    }
+
+    func testOptionsRowValue() {
+        let fr = SunshineSettingsText(languages: ["fr"])
+        XCTAssertEqual(fr.rowValue(managedBySunlight: true, keySuffix: "abcd"), "Géré par Sunlight")
+        XCTAssertEqual(fr.rowValue(managedBySunlight: false, keySuffix: "abcd"), "SteamGridDB · •••• abcd")
+        XCTAssertEqual(fr.rowValue(managedBySunlight: false, keySuffix: nil), "SteamGridDB non configuré")
+        XCTAssertEqual(SunshineSettingsText(languages: ["en"]).rowValue(managedBySunlight: true, keySuffix: nil), "Managed by Sunlight")
     }
 }

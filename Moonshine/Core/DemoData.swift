@@ -111,7 +111,7 @@ enum DemoData {
         case "games": router.push(.games(filter: .installed))
         case "addHost": router.push(.addHost)
         case "settings": router.push(.settings)
-        case "artwork": router.push(.artwork)
+        case "sunshine", "artwork": router.push(.sunshine)
         case "bitrate": router.push(.bitrate(hostID: nil, appID: nil))
         case "companion": router.push(.companion)
         case "sunlightGame": router.push(.game(hostID: "demo-1", appID: "1"))

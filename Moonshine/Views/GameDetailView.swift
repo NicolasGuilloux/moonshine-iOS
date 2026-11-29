@@ -199,7 +199,7 @@ struct GameDetailView: View {
             infoList(item)
                 .padding(.top, 6)
 
-            if artwork.isEnabled && item.remote?.artwork?.isEmpty != false {
+            if artwork.usesOwnSteamGridDB(for: item, companion: companion) && item.remote?.artwork?.isEmpty != false {
                 Text("Artworks · SteamGridDB")
                     .font(.system(size: 11))
                     .foregroundStyle(Color.white.opacity(0.55))
