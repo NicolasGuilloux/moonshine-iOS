@@ -50,11 +50,15 @@ final class CompanionStore: ObservableObject {
     @Published private(set) var discovered: [DiscoveredCompanion] = []
     /// Seen over Bonjour.
     private var bonjourFound: [DiscoveredCompanion] = []
-    /// Found on Sunlight's default port at a PC's address, for networks
-    /// Bonjour does not cross (Docker bridge, VLANs, mDNS filtered): by
-    /// Sunshine host uuid.
+    /// Found by asking `/v1/info` at a paired PC's addresses, for networks
+    /// Bonjour does not cross (Docker bridge, VLANs, mDNS filtered or IPv6
+    /// only): by Sunshine host uuid.
     private var probed: [String: DiscoveredCompanion] = [:]
-    private var lastProbe: [String: Date] = [:]
+    private var probing: Set<String> = []
+    private var probeBackoff = SunlightProbeBackoff()
+    /// Online state and addresses of each PC when last seen: a change is
+    /// an event that probes again.
+    private var probeSignatures: [String: String] = [:]
     @Published private(set) var status: CompanionStatus = .none {
         // The library follows: Sunlight's games only while it is usable.
         didSet { if status != oldValue { rebuildItems() } }
@@ -142,7 +146,7 @@ final class CompanionStore: ObservableObject {
             .sink { [weak self] _ in DispatchQueue.main.async { self?.selectedHostChanged() } }
             .store(in: &cancellables)
         store.$hosts.receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in DispatchQueue.main.async { self?.matchDiscovered(); self?.probeHosts() } }
+            .sink { [weak self] _ in DispatchQueue.main.async { self?.matchDiscovered(); self?.hostsChanged() } }
             .store(in: &cancellables)
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(foreground), name: UIApplication.didBecomeActiveNotification, object: nil)
@@ -153,8 +157,7 @@ final class CompanionStore: ObservableObject {
     @objc private func foreground() {
         guard started, !store.isStreaming else { return }
         browser.start()
-        lastProbe = [:]
-        probeHosts()
+        probeHosts(event: true)
         connect()
     }
 
@@ -246,38 +249,87 @@ final class CompanionStore: ObservableObject {
         matchDiscovered()
     }
 
-    /// Sunlight runs next to Sunshine: asks `/v1/info` (no token, nothing
-    /// secret sent) on the default port of each PC Bonjour found nothing
-    /// for. Kept only when it names this Sunshine, or names none. At most
-    /// once a minute per PC, and again when the app comes back.
-    private func probeHosts() {
-        let now = Date()
-        for host in store.hosts where match(for: host) == nil {
-            guard let address = host.activeAddress ?? host.localAddress ?? host.address,
-                  now.timeIntervalSince(lastProbe[host.uuid] ?? .distantPast) > 60 else { continue }
-            lastProbe[host.uuid] = now
-            let hostID = host.uuid
-            let endpoint = SunlightEndpoint(host: Self.bareHost(address))
-            Task { @MainActor in
-                let client = SunlightClient(endpoint: endpoint, fingerprint: nil, token: nil)
-                guard let info = try? await client.info() else { return }
-                if let sunshineID = info.sunshineID, sunshineID.caseInsensitiveCompare(hostID) != .orderedSame { return }
-                let txt: [String: String] = [
-                    "id": info.id,
-                    "fp": info.fingerprint ?? "",
-                    "api": info.apiVersion.map(String.init) ?? "",
-                    "version": info.version ?? "",
-                    "stores": (info.providers ?? []).joined(separator: ","),
-                    "sunshine_id": info.sunshineID ?? hostID,
-                ]
-                self.probed[hostID] = DiscoveredCompanion(name: info.name, txt: txt, endpoint: endpoint)
-                self.publishDiscovered()
-            }
+    /// What the probe knows of a PC.
+    private func probeHost(_ host: TemporaryHost) -> SunlightProbeHost {
+        let record = records[host.uuid]
+        return SunlightProbeHost(uuid: host.uuid, paired: host.pairState == .paired, serverCert: host.serverCert,
+                                 addresses: [host.activeAddress, host.localAddress, host.externalAddress,
+                                             host.ipv6Address, host.address],
+                                 manualEndpoint: record?.manual == true ? record?.endpoint : nil)
+    }
+
+    /// A PC came online or moved (or showed up, at launch): probe it again.
+    private func hostsChanged() {
+        for host in store.hosts {
+            let signature = ([host.state == .online ? "online" : "-"]
+                             + [host.activeAddress, host.localAddress, host.externalAddress, host.ipv6Address, host.address]
+                                .map { $0 ?? "" }).joined(separator: "|")
+            guard probeSignatures[host.uuid] != signature else { continue }
+            probeSignatures[host.uuid] = signature
+            probeBackoff.event(host.uuid)
+            probe(host)
         }
     }
 
+    /// Every PC (launch, foreground); `event` starts a fresh round of tries.
+    private func probeHosts(event: Bool = false) {
+        for host in store.hosts {
+            if event { probeBackoff.event(host.uuid) }
+            probe(host)
+        }
+    }
+
+    /// Sunlight runs next to Sunshine and serves Sunshine's certificate:
+    /// asks `/v1/info` (nothing secret sent) at every address of a paired
+    /// PC Bonjour found nothing for, in the background and in parallel, and
+    /// keeps the companion that serves the certificate pinned for that PC.
+    /// After a few tries without an answer, only events probe again.
+    private func probe(_ host: TemporaryHost) {
+        let target = probeHost(host)
+        let hostID = host.uuid
+        guard SunlightProbe.shouldProbe(target), bonjourMatch(for: host) == nil,
+              !probing.contains(hostID), probeBackoff.mayProbe(hostID) else { return }
+        probing.insert(hostID)
+        Task { @MainActor [weak self] in
+            // The requests and the waiting stay off the main thread.
+            let found = await Task.detached(priority: .utility) { await SunlightProbe.find(target) }.value
+            guard let self else { return }
+            self.probing.remove(hostID)
+            guard let (endpoint, info) = found else {
+                if let delay = self.probeBackoff.failed(hostID) {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                        guard let self, let host = self.store.hosts.first(where: { $0.uuid == hostID }) else { return }
+                        self.probe(host)
+                    }
+                }
+                return
+            }
+            self.probeBackoff.succeeded(hostID)
+            let txt: [String: String] = [
+                "id": info.id,
+                "fp": info.fingerprint ?? "",
+                "api": info.apiVersion.map(String.init) ?? "",
+                "version": info.version ?? "",
+                "stores": (info.providers ?? []).joined(separator: ","),
+                "sunshine_id": info.sunshineID ?? hostID,
+            ]
+            let companion = DiscoveredCompanion(name: info.name, txt: txt, endpoint: endpoint)
+            guard self.probed[hostID] != companion else { return }
+            // Matched by Sunshine's id: a record, then Sunshine's pairing
+            // (connect) with no action when the server offers it.
+            self.probed[hostID] = companion
+            self.publishDiscovered()
+        }
+    }
+
+    /// Bonjour's companion of `host`, if it found one.
+    private func bonjourMatch(for host: TemporaryHost) -> DiscoveredCompanion? {
+        match(for: host, in: bonjourFound)
+    }
+
     /// The companion of `host`: Sunshine's id first, the same address else.
-    private func match(for host: TemporaryHost) -> DiscoveredCompanion? {
+    private func match(for host: TemporaryHost, in list: [DiscoveredCompanion]? = nil) -> DiscoveredCompanion? {
+        let discovered = list ?? self.discovered
         if let byID = discovered.first(where: { $0.sunshineID != nil && $0.sunshineID == host.uuid }) { return byID }
         let addresses = Set([host.activeAddress, host.localAddress, host.externalAddress, host.address, host.ipv6Address]
             .compactMap { $0 }.map { Self.bareHost($0) })
@@ -288,15 +340,7 @@ final class CompanionStore: ObservableObject {
     }
 
     /// "192.168.1.20:47989" -> "192.168.1.20"; "[fe80::1]:47989" -> "fe80::1".
-    static func bareHost(_ address: String) -> String {
-        if address.hasPrefix("["), let close = address.firstIndex(of: "]") {
-            return String(address[address.index(after: address.startIndex)..<close]).lowercased()
-        }
-        if address.filter({ $0 == ":" }).count == 1, let colon = address.firstIndex(of: ":") {
-            return String(address[..<colon]).lowercased()
-        }
-        return address.lowercased()
-    }
+    static func bareHost(_ address: String) -> String { SunlightProbe.bareHost(address) }
 
     private func matchDiscovered() {
         var changed = false
@@ -364,7 +408,9 @@ final class CompanionStore: ObservableObject {
                 let identity = sunshineCertificate != nil ? await self.clientIdentity() : nil
                 // Which certificate the port serves and what the server
                 // offers. Nothing secret is sent before the check below.
-                let probe = SunlightClient(endpoint: record.endpoint, fingerprint: nil, token: nil)
+                // A short timeout: when nothing answers, the library falls
+                // back to Sunshine's apps and the PC shows as unreachable soon.
+                let probe = SunlightClient(endpoint: record.endpoint, fingerprint: nil, token: nil, timeout: 5)
                 let info = try await probe.info()
                 guard self.connectAttempt == attempt else { return }
                 guard let trusted = SunlightAuth.trustedFingerprint(observed: probe.observedFingerprint, pinned: record.fingerprint,

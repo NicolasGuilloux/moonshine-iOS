@@ -213,13 +213,14 @@ final class SunlightClient {
     private let session: URLSession
     private let decoder = SunlightJSON.decoder()
 
-    init(endpoint: SunlightEndpoint, fingerprint: String?, token: String?, identity: SunlightClientIdentity? = nil) {
+    init(endpoint: SunlightEndpoint, fingerprint: String?, token: String?, identity: SunlightClientIdentity? = nil,
+         timeout: TimeInterval = 15) {
         self.endpoint = endpoint
         self.token = token
         self.identity = identity
         delegate = SunlightPinningDelegate(fingerprint: fingerprint, identity: identity)
         let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = 15
+        config.timeoutIntervalForRequest = timeout
         config.waitsForConnectivity = false
         session = URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
     }

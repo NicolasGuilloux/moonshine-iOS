@@ -342,6 +342,22 @@ final class SunlightFakeServerTests: XCTestCase {
         XCTAssertEqual(games.map(\.name), ["Celeste"])
     }
 
+    func testProbeFindsItByThePinnedCertificate() async throws {
+        // Nothing listens on 47900 here: only the address with its port answers.
+        let manual = SunlightEndpoint(host: "127.0.0.1", port: Int(server.port))
+        let host = SunlightProbeHost(uuid: "fake-sunshine", paired: true, serverCert: certificates.serverDER,
+                                     addresses: ["127.0.0.1"], manualEndpoint: manual)
+        let found = await SunlightProbe.find(host)
+        XCTAssertEqual(found?.endpoint, manual)
+        XCTAssertTrue(found?.info.features?.contains("sunshine_pairing") == true)
+        XCTAssertNil(server.requests.last?.authorization, "nothing secret sent")
+        // Pinned for another certificate: refused at the handshake.
+        var other = host
+        other.serverCert = certificates.pairedDER
+        let refused = await SunlightProbe.find(other)
+        XCTAssertNil(refused)
+    }
+
     func testEventsUseTheIdentityAndEndWhenUnpairedInSunshine() async throws {
         final class States: @unchecked Sendable {
             let lock = NSLock()

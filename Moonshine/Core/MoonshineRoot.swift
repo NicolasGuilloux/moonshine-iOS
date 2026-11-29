@@ -65,6 +65,15 @@ import SwiftUI
                 if let i = arguments.firstIndex(of: "-MoonshineSunshineCert"), i + 1 < arguments.count {
                     store.hosts.first { $0.uuid == "demo-1" }?.serverCert = FileManager.default.contents(atPath: arguments[i + 1])
                 }
+                // -MoonshineHostAddresses active,local: where the demo PC is
+                // (finding Sunlight by probing its addresses).
+                if let i = arguments.firstIndex(of: "-MoonshineHostAddresses"), i + 1 < arguments.count,
+                   let pc = store.hosts.first(where: { $0.uuid == "demo-1" }) {
+                    let parts = arguments[i + 1].split(separator: ",").map(String.init)
+                    pc.activeAddress = parts.first
+                    pc.localAddress = parts.count > 1 ? parts[1] : nil
+                    pc.address = pc.localAddress ?? pc.activeAddress
+                }
                 if let i = arguments.firstIndex(of: "-MoonshineClientP12"), i + 1 < arguments.count {
                     CompanionStore.clientP12Override = URL(fileURLWithPath: arguments[i + 1])
                 }

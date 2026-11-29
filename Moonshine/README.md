@@ -56,9 +56,18 @@ Without it, Moonshine works as before, with Sunshine's apps only.
   with a known Sunlight shows a short loading state while it connects, and
   Sunshine's apps if Sunlight is not there within 4 seconds.
 
-- **Finding it.** Bonjour `_moonshine._tcp`, tied to the selected PC by the
-  `sunshine_id` TXT entry (Sunshine's unique id), or else by the same IP.
-  The Sunlight screen (Options, Sunlight) also takes an address by hand.
+- **Finding it.** For each paired Sunshine host, Moonshine asks
+  `https://<address>:47900/v1/info` at every address Moonlight knows
+  (active, local, external, IPv6, manual), in parallel, in the background,
+  2 s each. Sunlight serves Sunshine's certificate: the answer is accepted
+  only if that certificate (and `fingerprint`) is the one pinned at pairing,
+  and `sunshine_id`, when present, is the host's uuid. It probes again at
+  launch, on foreground, when the PC comes online or changes address; after
+  3 failures, only on those events. Bonjour `_moonshine._tcp` stays an extra
+  source (matched by `sunshine_id`, or else the same IP), and an address
+  typed on the Sunlight screen (Options, Sunlight) overrides both, its port
+  included. Unpaired hosts are never probed. Found this way, it connects
+  through Sunshine's pairing, with nothing to approve.
 - **Pairing.** Moonshine shows a 4-digit PIN that the owner approves on the
   PC (`sunlight pair approve <PIN>` or the web UI). The token goes to the
   Keychain and the certificate fingerprint is pinned; a `401` deletes the
