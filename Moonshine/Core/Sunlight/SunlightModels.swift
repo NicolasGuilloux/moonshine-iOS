@@ -129,12 +129,20 @@ extension SunlightGameState: Codable {
 
 struct SunlightArtwork: Codable, Equatable, Hashable {
     var portrait: String?
+    /// The portrait without the game's logo or title (`portrait_clean`),
+    /// often missing; servers before it never send it.
+    var portraitClean: String?
     var hero: String?
     var logo: String?
     var header: String?
     var icon: String?
 
-    var isEmpty: Bool { [portrait, hero, logo, header, icon].allSatisfy { ($0 ?? "").isEmpty } }
+    enum CodingKeys: String, CodingKey {
+        case portrait, hero, logo, header, icon
+        case portraitClean = "portrait_clean"
+    }
+
+    var isEmpty: Bool { [portrait, portraitClean, hero, logo, header, icon].allSatisfy { ($0 ?? "").isEmpty } }
 }
 
 struct SunlightProgress: Codable, Equatable, Hashable {

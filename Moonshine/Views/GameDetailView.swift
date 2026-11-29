@@ -121,7 +121,9 @@ struct GameDetailView: View {
     private func hero(_ item: GameItem) -> some View {
         let _ = (store.artVersion, artwork.version)
         return ZStack {
-            if let image = store.backdrop(for: item, artwork: artwork, companion: companion) {
+            // The logo (or name) sits over the art: without a hero, the
+            // cover without its logo.
+            if let image = store.backdrop(for: item, artwork: artwork, companion: companion, logoFree: true) {
                 FocusedFill(image: image)
                     .saturation(item.isInstalled || item.state.isActive ? 1 : 0.4)
             } else {

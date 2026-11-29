@@ -100,7 +100,8 @@ struct LaunchOverlay: View {
             TimelineView(.periodic(from: start, by: 0.1)) { context in
                 let elapsed = context.date.timeIntervalSince(start)
                 VStack(spacing: 18) {
-                    CoverArt(item: item)
+                    // The name is right under it: the cover without its logo.
+                    CoverArt(item: item, logoFree: true)
                         .frame(width: 130, height: 195)
                         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                         .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.white.opacity(0.16)))

@@ -1054,23 +1054,35 @@ struct LibraryHero: View {
     @ViewBuilder
     private func art(hero: UIImage?) -> some View {
         let style = Self.style
-        if style == .cover, let cover = artwork.image(.grid, for: item, companion: companion) {
-            Color.clear.overlay { Image(uiImage: cover).resizable().scaledToFill() }.clipped()
+        // The logo (or name) sits over the art: covers without their logo.
+        if style == .cover, let cover = artwork.logoFreeCover(for: item, companion: companion) {
+            cover.fill
         } else if let hero {
             if style == .center {
                 Color.clear.overlay { Image(uiImage: hero).resizable().scaledToFill() }.clipped()
             } else {
                 FocusedFill(image: hero)
             }
-        } else if let cover = store.backdrop(for: item, artwork: artwork, companion: companion) {
-            Color.clear
-                .overlay {
-                    Image(uiImage: cover).resizable().scaledToFill()
-                        .blur(radius: 40, opaque: true)
-                        .saturation(1.3)
-                        .overlay(Color.black.opacity(0.25))
+        } else if let cover = store.backdrop(for: item, artwork: artwork, companion: companion, logoFree: true) {
+            GeometryReader { geo in
+                // No hero: a clean cover shows sharp in a frame about as
+                // tall as wide (portrait). Stretched across a landscape
+                // screen it would be soft, and a cover with its logo would
+                // repeat the title: those are blurred.
+                if geo.size.width <= geo.size.height * 1.25,
+                   artwork.logoFreeCover(for: item, companion: companion)?.source == .clean {
+                    FocusedFill(image: cover)
+                } else {
+                    Color.clear
+                        .overlay {
+                            Image(uiImage: cover).resizable().scaledToFill()
+                                .blur(radius: 40, opaque: true)
+                                .saturation(1.3)
+                                .overlay(Color.black.opacity(0.25))
+                        }
+                        .clipped()
                 }
-                .clipped()
+            }
         } else {
             GeneratedCover(title: "")
         }

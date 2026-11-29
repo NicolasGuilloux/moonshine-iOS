@@ -100,6 +100,12 @@ Without it, Moonshine works as before, with Sunshine's apps only.
   (Options, Sunshine), is for PCs that only have Sunshine: the page is
   greyed out and the app's own lookups stop while the PC's Sunlight is
   connected.
+  - Screens that draw the game's name or logo next to or over a cover use
+    the cover without its logo (`portrait_clean`), else the hero cropped
+    to the cover's shape, else the regular cover: the launch screen, the
+    game page's header and Home's hero (both only without a hero). Grids,
+    rows and lists keep the regular cover, as Moonshine's own SteamGridDB
+    lookups do.
 - **Pinned and hidden games.** Home shows the pinned games (Sunlight's
   favorites) in a row, then every installed game in a grid. A long press on
   a game pins it or hides it from the library (needs `marks`).

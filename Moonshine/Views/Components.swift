@@ -9,16 +9,25 @@ import SwiftUI
 /// or a generated one.
 struct CoverArt: View {
     let item: GameItem
+    /// The cover without its logo, for a screen that shows the game's name
+    /// or logo itself (see `ArtworkStore.logoFreeCover`).
+    var logoFree = false
     @EnvironmentObject private var store: HostStore
     @EnvironmentObject private var artwork: ArtworkStore
     @EnvironmentObject private var companion: CompanionStore
 
-    init(item: GameItem) { self.item = item }
+    init(item: GameItem, logoFree: Bool = false) {
+        self.item = item
+        self.logoFree = logoFree
+    }
     init(app: TemporaryApp) { item = GameItem(app: app) }
 
     var body: some View {
         let _ = (store.artVersion, artwork.version)
-        if let image = artwork.image(.grid, for: item, companion: companion) ?? item.app.flatMap({ store.boxArt(for: $0) }) {
+        if logoFree, let cover = artwork.logoFreeCover(for: item, companion: companion) {
+            cover.fill
+        } else if let image = (logoFree ? nil : artwork.image(.grid, for: item, companion: companion))
+                    ?? item.app.flatMap({ store.boxArt(for: $0) }) {
             // A filled image reports its filled size: keep it in an overlay so
             // the cover takes the size it is given, whatever the art's shape.
             Color.clear
@@ -278,12 +287,15 @@ func step(_ index: Int, by delta: Int, count: Int) -> Int {
 }
 
 extension HostStore {
-    /// The wide background of a game: hero art, else its cover.
-    func backdrop(for item: GameItem?, artwork: ArtworkStore, companion: CompanionStore) -> UIImage? {
+    /// The wide background of a game: hero art, else its cover. With
+    /// `logoFree` (a screen that draws the logo over it), the cover without
+    /// its logo comes before the regular one.
+    func backdrop(for item: GameItem?, artwork: ArtworkStore, companion: CompanionStore, logoFree: Bool = false) -> UIImage? {
         guard let item else { return nil }
-        return artwork.image(.hero, for: item, companion: companion)
-            ?? artwork.image(.grid, for: item, companion: companion)
-            ?? item.app.flatMap { boxArt(for: $0) }
+        if let hero = artwork.image(.hero, for: item, companion: companion) { return hero }
+        let cover = logoFree ? artwork.logoFreeCover(for: item, companion: companion)?.image
+                             : artwork.image(.grid, for: item, companion: companion)
+        return cover ?? item.app.flatMap { boxArt(for: $0) }
     }
 }
 
@@ -312,6 +324,46 @@ extension ArtworkStore {
         }
         guard usesOwnSteamGridDB(for: item, companion: companion) else { return nil }
         return image(kind, for: item.name)
+    }
+}
+
+/// A portrait cover without the game's logo baked in, for a screen that
+/// draws the game's name or logo itself.
+struct LogoFreeCover {
+    enum Source { case clean, hero, cover }
+    let image: UIImage
+    let source: Source
+    /// False for the regular cover, its logo baked in: a view draws no
+    /// logo over it (the name next to it is fine).
+    var isLogoFree: Bool { source != .cover }
+
+    /// Fills its frame without growing it; the wide hero is cropped around
+    /// its subject (centered unless the subject is clearly to one side).
+    @ViewBuilder var fill: some View {
+        if source == .hero {
+            FocusedFill(image: image)
+        } else {
+            Color.clear.overlay { Image(uiImage: image).resizable().scaledToFill() }.clipped()
+        }
+    }
+}
+
+extension ArtworkStore {
+    /// The cover without its logo: Sunlight's `portrait_clean`, else the
+    /// hero (to fill the portrait frame), else the regular cover. nil while
+    /// the clean cover downloads, rather than flash the hero first. The
+    /// clean cover is only asked for by the screens that call this, from
+    /// Sunlight only: Moonshine's own SteamGridDB lookups (PCs with just
+    /// Sunshine) stay as they are. Moonshine has no cover chosen on the
+    /// device; a cover chosen in Sunlight's Artwork page comes in these
+    /// fields already.
+    func logoFreeCover(for item: GameItem, companion: CompanionStore) -> LogoFreeCover? {
+        if let source = companion.artworkSource(item.remote?.artwork?.portraitClean) {
+            if let image = image(at: source.url, fetch: source.fetch) { return LogoFreeCover(image: image, source: .clean) }
+            if !hasFailed(source.url) { return nil }
+        }
+        if let hero = image(.hero, for: item, companion: companion) { return LogoFreeCover(image: hero, source: .hero) }
+        return image(.grid, for: item, companion: companion).map { LogoFreeCover(image: $0, source: .cover) }
     }
 }
 

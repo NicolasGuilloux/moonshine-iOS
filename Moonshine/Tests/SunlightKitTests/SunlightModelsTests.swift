@@ -34,9 +34,27 @@ final class SunlightModelsTests: XCTestCase {
         XCTAssertEqual(game.categories, ["Action", "Indie", "RPG"])
         XCTAssertEqual(game.tags?.last, "Favorites")
         XCTAssertEqual(game.artwork?.portrait, "https://cdn.cloudflare.steamstatic.com/steam/apps/1145360/library_600x900.jpg")
+        // Servers before `portrait_clean` don't send it.
+        XCTAssertNil(game.artwork?.portraitClean)
         XCTAssertEqual(game.progress?.fraction ?? 0, 0.5, accuracy: 0.0001)
         XCTAssertEqual(game.progress?.etaSeconds, 178)
         XCTAssertEqual(SunlightJSON.valid(game.lastPlayed), ISO8601DateFormatter().date(from: "2024-11-26T05:46:40Z"))
+    }
+
+    func testLogoFreePortrait() throws {
+        let json = """
+        {"portrait": "/v1/games/steam/1/artwork/portrait", "portrait_clean": "https://cdn2.steamgriddb.com/grid/clean.png",
+         "hero": "https://cdn2.steamgriddb.com/hero/h.png"}
+        """
+        let artwork = try decoder.decode(SunlightArtwork.self, from: Data(json.utf8))
+        XCTAssertEqual(artwork.portraitClean, "https://cdn2.steamgriddb.com/grid/clean.png")
+        XCTAssertEqual(artwork.portrait, "/v1/games/steam/1/artwork/portrait")
+        XCTAssertEqual(artwork.hero, "https://cdn2.steamgriddb.com/hero/h.png")
+        XCTAssertFalse(try decoder.decode(SunlightArtwork.self, from: Data(#"{"portrait_clean": "x"}"#.utf8)).isEmpty)
+        XCTAssertTrue(try decoder.decode(SunlightArtwork.self, from: Data(#"{"portrait_clean": null}"#.utf8)).isEmpty)
+        // Encoded back under the server's name (artwork.updated, saved state).
+        let encoded = String(decoding: try JSONEncoder().encode(artwork), as: UTF8.self)
+        XCTAssertTrue(encoded.contains(#""portrait_clean""#))
     }
 
     func testDetailsFromReadme() throws {
