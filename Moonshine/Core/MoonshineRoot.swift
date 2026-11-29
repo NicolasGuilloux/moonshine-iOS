@@ -68,6 +68,25 @@ import SwiftUI
                 if let i = arguments.firstIndex(of: "-MoonshineClientP12"), i + 1 < arguments.count {
                     CompanionStore.clientP12Override = URL(fileURLWithPath: arguments[i + 1])
                 }
+                // The generic Sunshine app that streams Sunlight's games.
+                if let pc = store.hosts.first(where: { $0.uuid == "demo-1" }),
+                   !pc.appList.contains(where: { ($0 as? TemporaryApp)?.name == CompanionStore.defaultSunshineApp }) {
+                    let app = TemporaryApp()
+                    app.id = "99"
+                    app.name = CompanionStore.defaultSunshineApp
+                    app.host = pc
+                    pc.appList = pc.appList.union([app])
+                }
+                // Nothing runs on a live test PC (the demo's Elden Ring would
+                // ask to be closed first).
+                store.hosts.first { $0.uuid == "demo-1" }?.currentGame = "0"
+                StreamLauncher.dryRun = arguments.contains("-MoonshineNoStream")
+                // -MoonshineLaunchMode desktop|bigPicture: presses that top-bar
+                // button once the library is there (with -MoonshineNoStream).
+                if let i = arguments.firstIndex(of: "-MoonshineLaunchMode"), i + 1 < arguments.count {
+                    let button: ModeButton = arguments[i + 1] == "desktop" ? .desktop : .bigPicture
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 8) { launcher.launchMode(button) }
+                }
                 companion.start()
                 // -MoonshineAutoPair: show a PIN as soon as it is found.
                 // -MoonshineAutoPairCancel: and give up 5 s later (withdraws the PIN).

@@ -58,6 +58,27 @@ final class StreamLauncher {
         launch(GameItem(app: app), bitrateKbps: bitrateKbps)
     }
 
+    /// Big Picture or Desktop from the top bar: Sunlight's shortcut while
+    /// the PC's Sunlight is connected and lists it (queued, then streamed
+    /// like a Sunlight game), else Sunshine's app of the same name.
+    func launchMode(_ button: ModeButton) {
+        switch companion.modeTarget(button) {
+        case .sunlight(let shortcut):
+            guard let hostID = store.selectedHostID else { return }
+            launch(GameItem(remote: shortcut, hostID: hostID))
+        case .sunshine:
+            if let app = button == .bigPicture ? store.bigPictureApp : store.desktopApp { launch(app) }
+        case .hidden:
+            break
+        }
+    }
+
+    #if DEBUG
+    /// -MoonshineNoStream: stops where the stream would open (live checks
+    /// without a real Sunshine), saying which Sunshine app it would stream.
+    static var dryRun = false
+    #endif
+
     /// Shows the launch screen, then opens the stream. The launch screen
     /// stays a moment so it can be cancelled before anything starts.
     ///
@@ -215,10 +236,18 @@ final class StreamLauncher {
     private func startStream(_ item: GameItem, bitrateKbps: Int?) {
         guard let navigation, navigation.viewControllers.count == 1,
               let app = streamApp(for: item), let host = app.host else { store.launching = nil; return }
+        #if DEBUG
+        if Self.dryRun {
+            store.launching = nil
+            store.show("Stream de « \(app.name ?? "") » (\(item.name))")
+            return
+        }
+        #endif
         let kbps = bitrateKbps ?? prefs.effectiveBitrate(hostID: host.uuid, appID: item.id)
         let controller = MSStreamConfigFactory.streamController(for: app, bitrateKbps: kbps)
 
-        store.markPlayed(item)
+        // Desktop and Big Picture are not games: no "last played".
+        if item.remote?.isShortcut != true { store.markPlayed(item) }
         store.streamWillStart()
         companion.streamWillStart()
         Gamepad.shared.suspend()

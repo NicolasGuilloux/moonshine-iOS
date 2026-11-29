@@ -243,25 +243,14 @@ struct LibraryView: View {
         companion.modeTarget(button) != .hidden
     }
 
+    private func launchMode(_ button: ModeButton) { launcher?.launchMode(button) }
+
     /// Shown and launchable (the controller skips greyed buttons).
     private func modeUsable(_ button: ModeButton) -> Bool {
         switch companion.modeTarget(button) {
         case .sunlight: return true
         case .sunshine: return sunshineApp(button) != nil
         case .hidden: return false
-        }
-    }
-
-    /// Sunlight's shortcut, launched like a Sunlight game; else Sunshine's app.
-    private func launchMode(_ button: ModeButton) {
-        switch companion.modeTarget(button) {
-        case .sunlight(let shortcut):
-            guard let hostID = store.selectedHostID else { return }
-            launcher?.launch(GameItem(remote: shortcut, hostID: hostID))
-        case .sunshine:
-            if let app = sunshineApp(button) { launcher?.launch(app) }
-        case .hidden:
-            break
         }
     }
 
