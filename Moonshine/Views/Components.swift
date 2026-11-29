@@ -345,3 +345,121 @@ extension View {
     /// The long-press menu of a game: pin, hide.
     func gameMenu(_ item: GameItem) -> some View { modifier(GameMenu(item: item)) }
 }
+
+// MARK: - Images framed on their subject
+
+/// How much each column and row of an image stands out: colorful,
+/// brighter or darker than the scene, with edges. Measured once per image
+/// on a 96 px wide copy, off the main thread (Vision's saliency needs the
+/// neural engine, missing in the simulator). A frame narrower than the
+/// image moves onto the subject only when it is clearly off-center.
+final class SaliencyProfile {
+    let columns: [Float]
+    let rows: [Float]
+
+    init(columns: [Float], rows: [Float]) {
+        self.columns = columns
+        self.rows = rows
+    }
+
+    /// An off-center window needs this much more than the centered one.
+    static let offCenterGain: Float = 1.2
+
+    /// The center (0...1) of the window of `fraction` of `values` holding
+    /// the most, or 0.5 when the centered window holds about as much.
+    static func center(_ values: [Float], fraction: CGFloat) -> CGFloat {
+        let n = values.count
+        guard n > 1, fraction < 0.98 else { return 0.5 }
+        let k = min(max(1, Int((CGFloat(n) * fraction).rounded())), n)
+        guard k < n else { return 0.5 }
+        let middle = (n - k) / 2
+        let centered = values[middle..<(middle + k)].reduce(0, +)
+        var sum = values[0..<k].reduce(0, +), best = sum, start = 0
+        for s in 1...(n - k) {
+            sum += values[s + k - 1] - values[s - 1]
+            if sum > best { best = sum; start = s }
+        }
+        guard best > centered * offCenterGain else { return 0.5 }
+        return (CGFloat(start) + CGFloat(k) / 2) / CGFloat(n)
+    }
+
+    static func compute(_ cg: CGImage?) -> SaliencyProfile? {
+        guard let cg, cg.width > 0, cg.height > 0 else { return nil }
+        let w = 96, h = min(max(8, Int(Double(w) * Double(cg.height) / Double(cg.width))), 384)
+        var pixels = [UInt8](repeating: 0, count: w * h * 4)
+        let drawn: Bool = pixels.withUnsafeMutableBytes { buffer in
+            guard let context = CGContext(data: buffer.baseAddress, width: w, height: h, bitsPerComponent: 8,
+                                          bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            context.interpolationQuality = .medium
+            context.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return true
+        }
+        guard drawn else { return nil }
+        var luma = [Float](repeating: 0, count: w * h), chroma = [Float](repeating: 0, count: w * h)
+        for i in 0..<(w * h) {
+            let r = Float(pixels[i * 4]) / 255, g = Float(pixels[i * 4 + 1]) / 255, b = Float(pixels[i * 4 + 2]) / 255
+            luma[i] = 0.299 * r + 0.587 * g + 0.114 * b
+            chroma[i] = max(r, g, b) - min(r, g, b)
+        }
+        let meanLuma = luma.reduce(0, +) / Float(luma.count)
+        let meanChroma = chroma.reduce(0, +) / Float(chroma.count)
+        var columns = [Float](repeating: 0, count: w), rows = [Float](repeating: 0, count: h)
+        // Rows go top to bottom: CGContext's first row is the image's top.
+        for y in 1..<(h - 1) {
+            for x in 1..<(w - 1) {
+                let i = y * w + x
+                let gx = luma[i + 1] - luma[i - 1], gy = luma[i + w] - luma[i - w]
+                let score = max(chroma[i] - meanChroma, 0) * 1.5 + abs(luma[i] - meanLuma) * 0.5
+                    + (gx * gx + gy * gy).squareRoot()
+                columns[x] += score
+                rows[y] += score
+            }
+        }
+        return SaliencyProfile(columns: columns, rows: rows)
+    }
+}
+
+@MainActor
+final class ImageFocus {
+    static let shared = ImageFocus()
+    private let cache = NSCache<UIImage, SaliencyProfile>()
+
+    func cached(_ image: UIImage) -> SaliencyProfile? { cache.object(forKey: image) }
+
+    func compute(_ image: UIImage) async -> SaliencyProfile? {
+        if let profile = cached(image) { return profile }
+        let cg = image.cgImage
+        guard let profile = await Task.detached(priority: .utility, operation: { SaliencyProfile.compute(cg) }).value
+        else { return nil }
+        cache.setObject(profile, forKey: image)
+        return profile
+    }
+}
+
+/// An image that fills its frame like `scaledToFill`, cropped around its
+/// subject rather than its center: a wide hero shown in portrait keeps
+/// the character that stands on one side.
+struct FocusedFill: View {
+    let image: UIImage
+    @SwiftUI.State private var profile: SaliencyProfile?
+
+    var body: some View {
+        GeometryReader { geo in
+            let size = geo.size
+            let scale = max(size.width / max(image.size.width, 1), size.height / max(image.size.height, 1))
+            let w = image.size.width * scale, h = image.size.height * scale
+            let p = profile ?? ImageFocus.shared.cached(image)
+            let fx = SaliencyProfile.center(p?.columns ?? [], fraction: size.width / max(w, 1))
+            let fy = SaliencyProfile.center(p?.rows ?? [], fraction: size.height / max(h, 1))
+            Image(uiImage: image)
+                .resizable()
+                .frame(width: w, height: h)
+                .offset(x: min(max(size.width / 2 - fx * w, size.width - w), 0),
+                        y: min(max(size.height / 2 - fy * h, size.height - h), 0))
+                .animation(.easeOut(duration: 0.35), value: profile != nil)
+        }
+        .clipped()
+        .task(id: ObjectIdentifier(image)) { profile = await ImageFocus.shared.compute(image) }
+    }
+}

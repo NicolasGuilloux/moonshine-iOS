@@ -122,7 +122,7 @@ struct GameDetailView: View {
         let _ = (store.artVersion, artwork.version)
         return ZStack {
             if let image = store.backdrop(for: item, artwork: artwork, companion: companion) {
-                Color.clear.overlay { Image(uiImage: image).resizable().scaledToFill() }.clipped()
+                FocusedFill(image: image)
                     .saturation(item.isInstalled || item.state.isActive ? 1 : 0.4)
             } else {
                 GeneratedCover(title: "")
@@ -161,7 +161,7 @@ struct GameDetailView: View {
                 if running {
                     HStack(spacing: 10) {
                         Circle().fill(Theme.online).frame(width: 10, height: 10).shadow(color: Theme.online, radius: 6)
-                        Text("En cours sur \(pcName)")
+                        Text("En cours")
                     }
                     .font(.system(size: 16, weight: .semibold))
                     .frame(maxWidth: .infinity, minHeight: 56)

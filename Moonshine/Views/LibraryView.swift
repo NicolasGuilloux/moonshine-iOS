@@ -98,8 +98,20 @@ struct LibraryView: View {
 
     private var featured: GameItem? { shelf.first { companion.isRunning($0) } ?? shelf.first }
 
-    /// The hero shows installed games only: it has a Play button.
-    private var heroGame: GameItem? { shelf.first { $0.id == heroID } ?? featured }
+    /// The game picked last (pinned or installed), else the featured one.
+    private var heroGame: GameItem? { (shelf + pinned).first { $0.id == heroID } ?? featured }
+
+    /// The hero's main button: Play for an installed game, Install for one
+    /// Sunlight can install, else its page (download in progress...).
+    private func heroButton(_ game: GameItem) -> (symbol: String, title: String, action: () -> Void) {
+        if game.isInstalled {
+            return ("play.fill", companion.isRunning(game) ? "Reprendre" : "Jouer", { launcher?.launch(game) })
+        }
+        if !game.state.isActive, companion.capabilities(for: game)?.install == true {
+            return ("arrow.down.circle.fill", "Installer", { companion.install(game) })
+        }
+        return ("arrow.right", "Voir le jeu", { open(game) })
+    }
 
     /// The game under the controller's focus on Home.
     private var focusedGame: GameItem? {
@@ -158,6 +170,11 @@ struct LibraryView: View {
                     if shelf.indices.contains(n) { focus = .installed(n) }
                 }
             }
+            if let i = args.firstIndex(of: "-MoonshinePickPinned"), i + 1 < args.count, let n = Int(args[i + 1]) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                    if pinned.indices.contains(n) { pick(pinned[n], at: n) }
+                }
+            }
             if args.contains("-MoonshineSwitch") {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
                     guard let app = shelf.first else { return }
@@ -180,7 +197,7 @@ struct LibraryView: View {
         .onChange(of: companion.isConnected) { _, connected in if !connected, tab == .downloads { select(.home) } }
         // With a controller, the hero follows the focused cover.
         .onChange(of: focus) { _, _ in
-            if let game = focusedGame, game.isInstalled { heroID = game.id }
+            if let game = focusedGame { heroID = game.id }
         }
     }
 
@@ -200,8 +217,10 @@ struct LibraryView: View {
                                 .padding(.top, geo.safeAreaInsets.top + 160)
                         } else {
                             if let game = heroGame {
+                                let button = heroButton(game)
                                 LibraryHero(item: game, running: companion.isRunning(game),
-                                            lastLabel: companion.lastPlayedLabel(game), pcName: pcName,
+                                            lastLabel: companion.lastPlayedLabel(game),
+                                            buttonSymbol: button.symbol, buttonTitle: button.title,
                                             playFocused: focus == .featured, height: heroHeight,
                                             // Portrait: a squarer crop of the wide (about 3:1) art,
                                             // so it is not zoomed into a blur; the details sit below.
@@ -211,7 +230,7 @@ struct LibraryView: View {
                                             insets: EdgeInsets(top: 0, leading: geo.safeAreaInsets.leading,
                                                                bottom: compactHeight ? 84 : 12,
                                                                trailing: geo.safeAreaInsets.trailing),
-                                            open: { open(game) }, play: { launcher?.launch(game) })
+                                            open: { open(game) }, play: button.action)
                                     .id("hero")
                             } else {
                                 Color.clear.frame(height: geo.safeAreaInsets.top + 20)
@@ -291,11 +310,10 @@ struct LibraryView: View {
     }
 
     /// A tap on a pinned cover shows it in the hero; a tap on the cover
-    /// already shown opens its page, like a double click on the Mac. A game
-    /// that is not installed has no Play: its page opens at once.
+    /// already shown opens its page, like a double click on the Mac.
     private func pick(_ app: GameItem, at index: Int) {
         focus = .pinned(index)
-        if heroGame?.id == app.id || !app.isInstalled {
+        if heroGame?.id == app.id {
             open(app)
         } else {
             withAnimation(.easeOut(duration: 0.25)) { heroID = app.id }
@@ -817,7 +835,8 @@ struct LibraryView: View {
             switch button {
             case .down:
                 if !pinned.isEmpty { focus = .pinned(0) } else if !shelf.isEmpty { focus = .installed(0) }
-            case .a, .x: if let game = heroGame { launcher?.launch(game) }
+            case .a: if let game = heroGame { heroButton(game).action() }
+            case .x: if let game = heroGame, game.isInstalled { launcher?.launch(game) }
             default: break
             }
         case .pinned(let i):
@@ -952,10 +971,20 @@ struct SectionHeader: View {
 /// The selected game over its full-bleed artwork, like the Mac launcher:
 /// SteamGridDB hero (else the cover, blurred), logo, last session, Play.
 struct LibraryHero: View {
+    enum Style { case center, smart, cover }
+    /// Review aid: -MoonshineHeroStyle center|smart|cover.
+    static let style: Style = {
+        let args = ProcessInfo.processInfo.arguments
+        guard let i = args.firstIndex(of: "-MoonshineHeroStyle"), i + 1 < args.count else { return .smart }
+        switch args[i + 1] { case "center": return .center; case "cover": return .cover; default: return .smart }
+    }()
+
     let item: GameItem
     let running: Bool
     let lastLabel: String
-    let pcName: String
+    /// The main button: Play, Install or the game's page.
+    let buttonSymbol: String
+    let buttonTitle: String
     let playFocused: Bool
     let height: CGFloat
     /// Height of the art, from the top; the rest is the screen's backdrop.
@@ -1024,8 +1053,15 @@ struct LibraryHero: View {
 
     @ViewBuilder
     private func art(hero: UIImage?) -> some View {
-        if let hero {
-            Color.clear.overlay { Image(uiImage: hero).resizable().scaledToFill() }.clipped()
+        let style = Self.style
+        if style == .cover, let cover = artwork.image(.grid, for: item, companion: companion) {
+            Color.clear.overlay { Image(uiImage: cover).resizable().scaledToFill() }.clipped()
+        } else if let hero {
+            if style == .center {
+                Color.clear.overlay { Image(uiImage: hero).resizable().scaledToFill() }.clipped()
+            } else {
+                FocusedFill(image: hero)
+            }
         } else if let cover = store.backdrop(for: item, artwork: artwork, companion: companion) {
             Color.clear
                 .overlay {
@@ -1043,22 +1079,24 @@ struct LibraryHero: View {
     private var details: some View {
         VStack(alignment: .leading, spacing: 0) {
             logo
-            if running || !neverPlayed {
+            if running || !neverPlayed || !item.isInstalled {
                 HStack(spacing: 7) {
                     if running {
                         Circle().fill(Theme.online).frame(width: 8, height: 8).shadow(color: Theme.online, radius: 5)
                     }
-                    Text(running ? "En cours sur \(pcName)" : "Dernière session · \(lastLabel)")
+                    // Not installed: its state ("À installer", "42 %"...).
+                    Text(running ? "En cours" : item.isInstalled ? "Dernière session · \(lastLabel)" : lastLabel)
+                        .monospacedDigit()
                 }
                 .font(.system(size: 13))
-                .foregroundStyle(running ? Theme.tealLight : Color.white.opacity(0.82))
+                .foregroundStyle(running || item.state.isActive ? Theme.tealLight : Color.white.opacity(0.82))
                 .padding(.top, 12)
             }
             HStack(spacing: 10) {
                 Button(action: play) {
                     HStack(spacing: 8) {
-                        Image(systemName: "play.fill").font(.system(size: 14, weight: .bold))
-                        Text(running ? "Reprendre" : "Jouer")
+                        Image(systemName: buttonSymbol).font(.system(size: 14, weight: .bold))
+                        Text(buttonTitle)
                     }
                     .font(.system(size: 16, weight: .bold))
                     .foregroundStyle(Theme.onAccent)

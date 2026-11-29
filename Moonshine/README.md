@@ -143,7 +143,7 @@ Debug builds accept `-MoonshineDemo` (fake PCs and games),
 `-MoonshineRuntime` (with `-MoonshineSunlight`: Celeste waits for a Steam runtime),
 `-MoonshinePrompt` (with `-MoonshineSunlight`: "where to install Celeste", answered locally),
 `-MoonshinePromptLater` (the same question already put off; `-MoonshineRoute celeste` opens its page),
-`-MoonshinePick N`, `-MoonshineLandscape`, `-MoonshinePortrait` and `-MoonshineRotate`. Without `-MoonshineDemo` they open the screen with
+`-MoonshinePick N`, `-MoonshinePickPinned N`, `-MoonshineHeroStyle center|smart|cover`, `-MoonshineLandscape`, `-MoonshinePortrait` and `-MoonshineRotate`. Without `-MoonshineDemo` they open the screen with
 the real PCs, to review it with real games.
 
 With `-MoonshineDemo`, `-MoonshineSunlight` adds a paired Sunlight with
