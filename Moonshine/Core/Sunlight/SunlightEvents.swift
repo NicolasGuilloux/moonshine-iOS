@@ -75,8 +75,17 @@ struct SunlightGameRef: Codable, Equatable {
     var provider: String
     var id: String
     var name: String?
+    /// A runtime installed for another game (newer servers).
+    var dependency: Bool? = nil
+    var dependencyOf: String? = nil
+
+    enum CodingKeys: String, CodingKey {
+        case provider, id, name, dependency
+        case dependencyOf = "dependency_of"
+    }
 
     var key: SunlightGameKey { SunlightGameKey(provider: provider, id: id) }
+    var isDependency: Bool { dependency == true }
 }
 
 struct SunlightStateChange: Codable, Equatable {
@@ -85,8 +94,16 @@ struct SunlightStateChange: Codable, Equatable {
     var name: String?
     var from: SunlightGameState?
     var to: SunlightGameState?
+    var dependency: Bool? = nil
+    var dependencyOf: String? = nil
+
+    enum CodingKeys: String, CodingKey {
+        case provider, id, name, from, to, dependency
+        case dependencyOf = "dependency_of"
+    }
 
     var key: SunlightGameKey { SunlightGameKey(provider: provider, id: id) }
+    var isDependency: Bool { dependency == true }
 }
 
 struct SunlightArtworkUpdate: Codable, Equatable {

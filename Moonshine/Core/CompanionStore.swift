@@ -657,18 +657,31 @@ final class CompanionStore: ObservableObject {
             applyDownloads()
         case .installRequested(let d), .downloadProgress(let d):
             downloads[d.key] = d
+            // A runtime's progress only feeds its line under the game.
+            if d.isDependency { break }
             patch(d.key) { game in
                 if let state = d.state { game.state = state }
                 game.progress = d.progress
             }
         case .installAttention(let d):
             downloads[d.key] = d
-            store.show("Confirme l'installation de \(d.name ?? "ce jeu") sur le PC")
+            // A runtime's wait shows under its game, not as a toast.
+            if !d.isDependency {
+                store.show(SunlightDownloads.hint(d) ?? "Confirme l'installation de \(d.name ?? "ce jeu") sur le PC")
+            }
         case .downloadState(let change):
             if let to = change.to {
                 if to.isActive { downloads[change.key]?.state = to } else { downloads[change.key] = nil }
-                patch(change.key) { $0.state = to }
+                if !change.isDependency { patch(change.key) { $0.state = to } }
             }
+        case .installFinished(let ref) where ref.isDependency,
+             .installExpired(let ref) where ref.isDependency,
+             .installCancelled(let ref) where ref.isDependency,
+             .uninstallFinished(let ref) where ref.isDependency:
+            // A runtime done (or dropped) for a game: its line goes, no toast.
+            downloads[ref.key] = nil
+        case .uninstallRequested(let ref) where ref.isDependency:
+            break
         case .installFinished(let ref):
             downloads[ref.key] = nil
             patch(ref.key) { $0.state = .installed; $0.installed = true; $0.progress = nil }
@@ -808,7 +821,7 @@ final class CompanionStore: ObservableObject {
 
     /// Applies the downloads list to the games' states.
     private func applyDownloads() {
-        for (key, d) in downloads {
+        for (key, d) in downloads where !d.isDependency {
             patch(key, rebuild: false) { game in
                 if let state = d.state { game.state = state }
                 game.progress = d.progress
@@ -946,8 +959,15 @@ final class CompanionStore: ObservableObject {
         item.remote.flatMap { capabilities[$0.provider] }
     }
 
+    /// The runtimes being installed for this game (Steam Linux Runtime):
+    /// lines under its download, never cards of their own.
+    func dependencies(for item: GameItem) -> [SunlightDownload] {
+        guard let key = item.key else { return [] }
+        return SunlightDownloads.dependencies(of: key, in: Array(downloads.values))
+    }
+
     var activeDownloads: [SunlightDownload] {
-        downloads.values.filter { $0.state?.isActive ?? true }
+        SunlightDownloads.visible(Array(downloads.values)).filter { $0.state?.isActive ?? true }
             .sorted { ($0.requestedAt ?? .distantPast, $0.name ?? "") < ($1.requestedAt ?? .distantPast, $1.name ?? "") }
     }
 

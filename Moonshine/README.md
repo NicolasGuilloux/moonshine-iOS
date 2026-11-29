@@ -118,6 +118,14 @@ Without it, Moonshine works as before, with Sunshine's apps only.
     A 409 `prompt_closed` closes it in the same way.
   - "Plus tard" leaves the question on the game page and its download card
     ("Choisir l'emplacement") until the next connection.
+- **Downloads.** The progress comes from the server as it is: bytes,
+  speed, time left. Verifying and committing count as 100 %. The server's
+  `hint` is shown word for word on the game page and the download card.
+  - A download the store client makes for a game (`"dependency": true`,
+    for example Steam Linux Runtime) is never a card nor a game. It
+    appears as "Installation de … (prérequis)" under the game named by
+    `dependency_of`, or is hidden when no game is named.
+  - Missing or odd fields in a download are left empty.
 - **Optional features.** Cancel, unpair, play history, favorites and hidden
   games, disk space and launch options are used only when `/v1/info` lists
   them in `features`, and actions a provider cannot do (pause, update for
@@ -132,6 +140,7 @@ skip without them).
 Debug builds accept `-MoonshineDemo` (fake PCs and games),
 `-MoonshineRoute game|hosts|addHost|settings|artwork|bitrate|companion|sunlightGame|download|toInstall`,
 `-MoonshineTab options|library|downloads`, `-MoonshineSearch`, `-MoonshineLaunch`, `-MoonshineSwitch`,
+`-MoonshineRuntime` (with `-MoonshineSunlight`: Celeste waits for a Steam runtime),
 `-MoonshinePrompt` (with `-MoonshineSunlight`: "where to install Celeste", answered locally),
 `-MoonshinePromptLater` (the same question already put off; `-MoonshineRoute celeste` opens its page),
 `-MoonshinePick N`, `-MoonshineLandscape`, `-MoonshinePortrait` and `-MoonshineRotate`. Without `-MoonshineDemo` they open the screen with

@@ -72,7 +72,7 @@ enum DemoData {
             SunlightDownload(provider: "steam", id: "1030300", name: "Hollow Knight: Silksong", state: .downloading, progress: silksong,
                              requestedAt: Date().addingTimeInterval(-300)),
             SunlightDownload(provider: "steam", id: "504230", name: "Celeste", state: .installRequested,
-                             requestedAt: Date().addingTimeInterval(-60), hint: "Steam may be waiting for a confirmation on the PC"),
+                             requestedAt: Date().addingTimeInterval(-60), hint: "Steam attend peut-être une confirmation sur le PC : valide la fenêtre d'installation."),
             SunlightDownload(provider: "steam", id: "620", name: "Portal 2", state: .paused, progress: portal,
                              requestedAt: Date().addingTimeInterval(-3600)),
         ]
@@ -106,6 +106,19 @@ enum DemoData {
         if ProcessInfo.processInfo.arguments.contains("-MoonshineNoBigPicture") { shortcuts.removeLast() }
         let arguments = ProcessInfo.processInfo.arguments
         var demoDownloads = downloads
+        if arguments.contains("-MoonshineRuntime") {
+            // Steam installs a runtime before Celeste: one line under the game.
+            demoDownloads[1].state = .queued
+            demoDownloads[1].hint = "Steam installe d'abord les composants requis par ce jeu."
+            var runtime = SunlightDownload(provider: "steam", id: "1391110", name: "Steam Linux Runtime 2.0 (soldier)",
+                                           state: .downloading,
+                                           progress: SunlightProgress(bytesDownloaded: 130_000_000, bytesTotal: 210_000_000, percent: 62,
+                                                                      speedBps: 20_971_520, etaSeconds: 4),
+                                           requestedAt: Date().addingTimeInterval(-50))
+            runtime.dependency = true
+            runtime.dependencyOf = "504230"
+            demoDownloads.append(runtime)
+        }
         if arguments.contains("-MoonshinePrompt") || arguments.contains("-MoonshinePromptLater") {
             // Celeste waits for "where to install" (Sunlight's "prompts").
             demoDownloads[1].hint = nil

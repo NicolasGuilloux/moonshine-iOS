@@ -1174,8 +1174,9 @@ extension CompanionStore {
         case .updateRequired: return ("Mise à jour", true)
         case .downloading: return (fraction.map { SunlightFormat.percent($0) } ?? "Téléchargement", true)
         case .installRequested:
-            return (download(for: item)?.hint != nil ? "Confirme sur le PC" : "Demandé", true)
-        case .queued: return ("En file", true)
+            if !dependencies(for: item).isEmpty { return ("Prérequis", true) }
+            return (download(for: item)?.hint != nil ? "En attente" : "Demandé", true)
+        case .queued: return (dependencies(for: item).isEmpty ? "En file" : "Prérequis", true)
         case .paused: return ("En pause", false)
         case .uninstalling: return ("Désinstallation", false)
         case .notInstalled, .cancelled, .other: return ("À installer", false)

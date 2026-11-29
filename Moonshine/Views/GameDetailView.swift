@@ -359,13 +359,23 @@ struct GameDetailView: View {
                         .foregroundStyle(Color(red: 1, green: 0.85, blue: 0.5))
                 }
                 .buttonStyle(.plain)
-            } else if state == .installRequested || download?.hint != nil {
-                Label(download?.hint != nil
-                      ? "Steam attend une confirmation sur \(pcName) : valide la fenêtre d'installation sur le PC."
-                      : "En attente de Steam sur \(pcName)…",
-                      systemImage: download?.hint != nil ? "exclamationmark.bubble.fill" : "hourglass")
+            } else if let hint = SunlightDownloads.hint(download) {
+                // The server's words: what to confirm, or why it waits.
+                Label(hint, systemImage: state == .installRequested ? "exclamationmark.bubble.fill" : "info.circle")
                     .font(.system(size: 13))
-                    .foregroundStyle(download?.hint != nil ? Color(red: 1, green: 0.85, blue: 0.5) : Theme.textDim)
+                    .foregroundStyle(state == .installRequested ? Color(red: 1, green: 0.85, blue: 0.5) : Theme.textDim)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if state == .installRequested {
+                Label("En attente de Steam sur \(pcName)…", systemImage: "hourglass")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.textDim)
+            }
+            ForEach(companion.dependencies(for: item), id: \.id) { dependency in
+                Label(SunlightDownloads.dependencyLine(dependency), systemImage: "shippingbox")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.textDim)
+                    .monospacedDigit()
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(16)

@@ -129,7 +129,11 @@ struct DownloadsView: View {
 
     private func detail(_ download: SunlightDownload) -> String {
         if let prompt = companion.prompt(for: download.key) { return companion.promptButtonTitle(prompt) }
-        if download.hint != nil { return "Confirme l'installation sur \(pcName)" }
+        if let hint = SunlightDownloads.hint(download) { return hint }
+        // A runtime installed first (Steam Linux Runtime): under its game.
+        if let item = companion.item(for: download.key), let dependency = companion.dependencies(for: item).first {
+            return SunlightDownloads.dependencyLine(dependency)
+        }
         switch download.state ?? .queued {
         case .installRequested: return "En attente de Steam sur \(pcName)…"
         case .queued: return "En file d'attente"

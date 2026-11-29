@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		73251E2D2B9C321B389222ED /* SunlightDependencies.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3AEBF2695B0BDC965B0B7A5 /* SunlightDependencies.swift */; };
 		2BF5A28399F610DD1AB9DE0E /* PromptSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D74F1668DF44BF5AF49AA2C /* PromptSheet.swift */; };
 		3F777D1315303E8254ACECCC /* SunlightPrompts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4BB3EDD314BDDF40241CC601 /* SunlightPrompts.swift */; };
 		79581B6964369DAF1151E5A0 /* SunlightProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4789F2C377B622DCE8EBFBC6 /* SunlightProbe.swift */; };
@@ -208,6 +209,7 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		A3AEBF2695B0BDC965B0B7A5 /* SunlightDependencies.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SunlightDependencies.swift; path = Moonshine/Core/Sunlight/SunlightDependencies.swift; sourceTree = SOURCE_ROOT; };
 		8D74F1668DF44BF5AF49AA2C /* PromptSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PromptSheet.swift; path = Moonshine/Views/PromptSheet.swift; sourceTree = SOURCE_ROOT; };
 		4BB3EDD314BDDF40241CC601 /* SunlightPrompts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SunlightPrompts.swift; path = Moonshine/Core/Sunlight/SunlightPrompts.swift; sourceTree = SOURCE_ROOT; };
 		4789F2C377B622DCE8EBFBC6 /* SunlightProbe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SunlightProbe.swift; path = Moonshine/Core/Sunlight/SunlightProbe.swift; sourceTree = SOURCE_ROOT; };
@@ -445,6 +447,7 @@
 		84729BCEF9207EB1402B5442 /* Sunlight */ = {
 			isa = PBXGroup;
 			children = (
+				A3AEBF2695B0BDC965B0B7A5 /* SunlightDependencies.swift */,
 				4BB3EDD314BDDF40241CC601 /* SunlightPrompts.swift */,
 				4789F2C377B622DCE8EBFBC6 /* SunlightProbe.swift */,
 				7F1D9D043BE3D5F55A33ADD7 /* SunlightShortcuts.swift */,
@@ -1041,6 +1044,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				73251E2D2B9C321B389222ED /* SunlightDependencies.swift in Sources */,
 				2BF5A28399F610DD1AB9DE0E /* PromptSheet.swift in Sources */,
 				3F777D1315303E8254ACECCC /* SunlightPrompts.swift in Sources */,
 				79581B6964369DAF1151E5A0 /* SunlightProbe.swift in Sources */,

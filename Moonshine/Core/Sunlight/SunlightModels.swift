@@ -144,6 +144,10 @@ struct SunlightProgress: Codable, Equatable, Hashable {
     var speedBps: Double?
     /// 0 or missing when unknown.
     var etaSeconds: Int64?
+    /// Steam: bytes written to disk so far, out of `bytesToStage` (newer
+    /// servers, from the content log).
+    var bytesStaged: Int64? = nil
+    var bytesToStage: Int64? = nil
 
     enum CodingKeys: String, CodingKey {
         case percent
@@ -151,6 +155,8 @@ struct SunlightProgress: Codable, Equatable, Hashable {
         case bytesTotal = "bytes_total"
         case speedBps = "speed_bps"
         case etaSeconds = "eta_seconds"
+        case bytesStaged = "bytes_staged"
+        case bytesToStage = "bytes_to_stage"
     }
 
     /// 0...1, from the percent or the byte counters.
@@ -352,15 +358,85 @@ struct SunlightDownload: Codable, Equatable {
     /// The open prompt the request waits for ("prompts"), e.g. where to
     /// install it.
     var promptID: String?
+    /// A download the store client makes for another game (Steam Linux
+    /// Runtime before a game): never a card of its own.
+    var dependency: Bool?
+    /// The game it is for, when known (an id of the same provider).
+    var dependencyOf: String?
 
     enum CodingKeys: String, CodingKey {
-        case provider, id, name, state, progress, hint
+        case provider, id, name, state, progress, hint, dependency
         case promptID = "prompt_id"
+        case dependencyOf = "dependency_of"
         case requestedAt = "requested_at"
         case updatedAt = "updated_at"
     }
 
     var key: SunlightGameKey { SunlightGameKey(provider: provider, id: id) }
+}
+
+extension SunlightProgress {
+    /// Lenient: a missing or odd field is nil, never a lost answer.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        bytesDownloaded = SunlightLenient.int(c, .bytesDownloaded)
+        bytesTotal = SunlightLenient.int(c, .bytesTotal)
+        percent = SunlightLenient.double(c, .percent)
+        speedBps = SunlightLenient.double(c, .speedBps)
+        etaSeconds = SunlightLenient.int(c, .etaSeconds)
+        bytesStaged = SunlightLenient.int(c, .bytesStaged)
+        bytesToStage = SunlightLenient.int(c, .bytesToStage)
+    }
+}
+
+extension SunlightDownload {
+    /// Lenient: only the provider and id are required.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        provider = try c.decode(String.self, forKey: .provider)
+        id = try c.decode(String.self, forKey: .id)
+        name = try? c.decode(String.self, forKey: .name)
+        state = try? c.decode(SunlightGameState.self, forKey: .state)
+        progress = try? c.decode(SunlightProgress.self, forKey: .progress)
+        requestedAt = try? c.decode(Date.self, forKey: .requestedAt)
+        updatedAt = try? c.decode(Date.self, forKey: .updatedAt)
+        hint = try? c.decode(String.self, forKey: .hint)
+        promptID = try? c.decode(String.self, forKey: .promptID)
+        dependency = try? c.decode(Bool.self, forKey: .dependency)
+        dependencyOf = SunlightLenient.string(c, .dependencyOf)
+    }
+
+    /// Never shown as a game: folded into its game's download.
+    var isDependency: Bool { dependency == true }
+
+    /// The game this runtime is installed for, when the server says.
+    var parentKey: SunlightGameKey? {
+        guard isDependency, let parent = dependencyOf, !parent.isEmpty else { return nil }
+        return SunlightGameKey(provider: provider, id: parent)
+    }
+}
+
+/// Decoding helpers that accept numbers written as strings and the other
+/// way round.
+enum SunlightLenient {
+    static func int<K: CodingKey>(_ c: KeyedDecodingContainer<K>, _ key: K) -> Int64? {
+        if let v = try? c.decode(Int64.self, forKey: key) { return v }
+        if let v = try? c.decode(Double.self, forKey: key), v.isFinite { return Int64(v) }
+        if let s = try? c.decode(String.self, forKey: key) { return Int64(s) ?? Double(s).map { Int64($0) } }
+        return nil
+    }
+
+    static func double<K: CodingKey>(_ c: KeyedDecodingContainer<K>, _ key: K) -> Double? {
+        if let v = try? c.decode(Double.self, forKey: key) { return v }
+        if let s = try? c.decode(String.self, forKey: key) { return Double(s) }
+        return nil
+    }
+
+    static func string<K: CodingKey>(_ c: KeyedDecodingContainer<K>, _ key: K) -> String? {
+        if let s = try? c.decode(String.self, forKey: key) { return s }
+        if let v = try? c.decode(Int64.self, forKey: key) { return String(v) }
+        return nil
+    }
 }
 
 struct SunlightDownloadsResponse: Decodable {
