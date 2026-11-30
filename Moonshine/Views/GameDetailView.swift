@@ -91,10 +91,14 @@ struct GameDetailView: View {
                                 .frame(maxWidth: 640)
                         }
                         .frame(maxWidth: .infinity)
+                        .overlay(alignment: .bottom) { Color.clear.frame(height: 1).id(Self.pageEnd) }
                     }
                     .scrollIndicators(.hidden)
                     .ignoresSafeArea(edges: .top)
                     .onChange(of: focus) { _, i in withAnimation { proxy.scrollTo(i, anchor: .center) } }
+                    .onChange(of: showsPageEnd) { _, end in
+                        withAnimation { end ? proxy.scrollTo(Self.pageEnd, anchor: .bottom) : proxy.scrollTo(focus, anchor: .center) }
+                    }
                 }
             }
             BackButton(action: router.pop)
@@ -638,6 +642,11 @@ struct GameDetailView: View {
         prefs.setGameBitrate(next, hostID: hostID, appID: appID)
     }
 
+    private static let pageEnd = "pageEnd"
+    /// Down past the last action: the page scrolls to its end (details,
+    /// screenshots), which a controller could not reach otherwise.
+    @SwiftUI.State private var showsPageEnd = false
+
     private func handle(_ button: PadButton) {
         guard let item else { if button == .b { router.pop() }; return }
         let list = actions
@@ -645,8 +654,10 @@ struct GameDetailView: View {
         guard !list.isEmpty else { if button == .b { router.pop() }; return }
         let focus = min(self.focus, list.count - 1)
         switch button {
-        case .up: self.focus = step(focus, by: -1, count: list.count)
-        case .down: self.focus = step(focus, by: 1, count: list.count)
+        case .up:
+            if showsPageEnd { showsPageEnd = false } else { self.focus = step(focus, by: -1, count: list.count) }
+        case .down:
+            if focus == list.count - 1 { showsPageEnd = true } else { self.focus = step(focus, by: 1, count: list.count) }
         case .left where list[focus] == .bitrate: cycleBitrate(by: -1)
         case .right where list[focus] == .bitrate: cycleBitrate(by: 1)
         case .a: activate(list[focus], item: item)
