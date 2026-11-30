@@ -180,6 +180,29 @@ Without it, Moonshine works as before, with Sunshine's apps only.
     appears as "Installation de … (prérequis)" under the game named by
     `dependency_of`, or is hidden when no game is named.
   - Missing or odd fields in a download are left empty.
+- **The PC waits on the user.** A banner on Accueil, Téléchargements and
+  the game page lists, in this order:
+  - downloads Sunlight flagged with `install.attention`, in any state
+    (requested, queued, downloading, paused, uninstalling: an install, a
+    cancel or an uninstall), with the server's `hint` or a default text
+    ("Confirme l'annulation de … sur le PC");
+  - open questions (`GET /v1/prompts`, `prompt.created`), also those put
+    off or about no download; a tap opens the question again;
+  - other downloads with a `hint`, such as Steam removing a game once no
+    stream runs.
+
+  A flag clears when the download changes state or disappears
+  (`download.state`, `install.finished`, `install.expired`,
+  `install.cancelled`, `uninstall.finished`, or a downloads list without
+  it). The Downloads tab badge turns amber meanwhile.
+  - A cancel keeps the download listed: `POST .../cancel` answers with
+    the download, `uninstalling` while the store client removes the
+    partial files, `not_installed` when the request was dropped. It shows
+    as "Annulation" (a game never installed) or "Désinstallation", with
+    the hint, until `install.cancelled` or `uninstall.finished`.
+  - Demo: `-MoonshineDemo -MoonshineSunlight -MoonshineAttention` (Portal
+    2's cancelled download waits for the stream to end, flagged);
+    `-MoonshineRoute portal` opens its page.
 - **Optional features.** Cancel, unpair, play history, favorites and hidden
   games, disk space and launch options are used only when `/v1/info` lists
   them in `features`, and actions a provider cannot do (pause, update for

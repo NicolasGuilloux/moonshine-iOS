@@ -76,6 +76,8 @@ final class CompanionStore: ObservableObject {
     @Published private(set) var info: SunlightInfo?
     @Published private(set) var games: [SunlightGame] = []
     @Published private(set) var downloads: [SunlightGameKey: SunlightDownload] = [:]
+    /// Downloads the PC waits on (install.attention), until they move on.
+    @Published private(set) var attention = SunlightAttention()
     @Published private(set) var sessions: [SunlightSession] = []
     @Published private(set) var capabilities: [String: SunlightCapabilities] = [:]
     @Published private(set) var providerNames: [String: String] = [:]
@@ -229,6 +231,7 @@ final class CompanionStore: ObservableObject {
         shortcuts = nil
         prompts.clear()
         downloads = [:]
+        attention.clear()
         sessions = []
         details = [:]
         system = nil
@@ -595,6 +598,7 @@ final class CompanionStore: ObservableObject {
                 shortcuts = nil
                 prompts.clear()
                 downloads = [:]
+                attention.clear()
                 status = .unpaired
                 rebuildItems()
                 store.show(sunshineRefused
@@ -637,6 +641,7 @@ final class CompanionStore: ObservableObject {
                                       uniquingKeysWith: { a, _ in a })
             providerNames = Dictionary(providerList.compactMap { p in p.name.map { (p.id, $0) } }, uniquingKeysWith: { a, _ in a })
             self.downloads = Dictionary(active.map { ($0.key, $0) }, uniquingKeysWith: { _, b in b })
+            attention.sync(self.downloads)
             if let sessions = try? await client.sessions().sessions { self.sessions = sessions }
             system = try? await client.system()
             if supports("libraries") { libraries = try? await client.libraries() }
@@ -667,10 +672,12 @@ final class CompanionStore: ObservableObject {
         switch event {
         case .snapshot(let snapshot):
             downloads = Dictionary((snapshot.downloads ?? []).map { ($0.key, $0) }, uniquingKeysWith: { _, b in b })
+            attention.sync(downloads)
             sessions = snapshot.sessions ?? []
             applyDownloads()
         case .installRequested(let d), .downloadProgress(let d):
             downloads[d.key] = d
+            attention.update(d)
             // A runtime's progress only feeds its line under the game.
             if d.isDependency { break }
             patch(d.key) { game in
@@ -678,14 +685,20 @@ final class CompanionStore: ObservableObject {
                 game.progress = d.progress
             }
         case .installAttention(let d):
+            // Any state: an install, a cancel or an uninstall waiting on
+            // the PC. A banner stays (Accueil, Téléchargements, the game's
+            // page) until the download moves on; a runtime's wait shows
+            // under its game, not as a toast.
             downloads[d.key] = d
-            // A runtime's wait shows under its game, not as a toast.
+            attention.attention(d)
             if !d.isDependency {
-                store.show(SunlightDownloads.hint(d) ?? "Confirme l'installation de \(d.name ?? "ce jeu") sur le PC")
+                patch(d.key) { game in if let state = d.state { game.state = state } }
+                store.show(SunlightDownloads.hint(d) ?? SunlightDownloads.attentionText(d, installed: installed(d.key)))
             }
         case .downloadState(let change):
             if let to = change.to {
                 if to.isActive { downloads[change.key]?.state = to } else { downloads[change.key] = nil }
+                attention.stateChanged(change.key, to: to)
                 if !change.isDependency { patch(change.key) { $0.state = to } }
             }
         case .installFinished(let ref) where ref.isDependency,
@@ -694,26 +707,32 @@ final class CompanionStore: ObservableObject {
              .uninstallFinished(let ref) where ref.isDependency:
             // A runtime done (or dropped) for a game: its line goes, no toast.
             downloads[ref.key] = nil
+            attention.gone(ref.key)
         case .uninstallRequested(let ref) where ref.isDependency:
             break
         case .installFinished(let ref):
             downloads[ref.key] = nil
+            attention.gone(ref.key)
             patch(ref.key) { $0.state = .installed; $0.installed = true; $0.progress = nil }
             store.show("\(ref.name ?? "Le jeu") est installé")
             scheduleRefresh()
         case .installExpired(let ref):
             downloads[ref.key] = nil
+            attention.gone(ref.key)
             patch(ref.key) { $0.state = .notInstalled; $0.progress = nil }
             store.show("L'installation de \(ref.name ?? "ce jeu") n'a pas démarré sur le PC", error: true)
             scheduleRefresh()
         case .installCancelled(let ref):
             downloads[ref.key] = nil
+            attention.gone(ref.key)
             patch(ref.key) { $0.state = .notInstalled; $0.progress = nil }
             scheduleRefresh()
         case .uninstallRequested(let ref):
+            downloads[ref.key]?.state = .uninstalling
             patch(ref.key) { $0.state = .uninstalling }
         case .uninstallFinished(let ref):
             downloads[ref.key] = nil
+            attention.gone(ref.key)
             patch(ref.key) { $0.state = .notInstalled; $0.installed = false; $0.progress = nil }
             store.show("\(ref.name ?? "Le jeu") est désinstallé")
             scheduleRefresh()
@@ -1004,6 +1023,34 @@ final class CompanionStore: ObservableObject {
         return SunlightDownloads.dependencies(of: key, in: Array(downloads.values))
     }
 
+    /// Whether the game was installed before (an uninstall) or not (a
+    /// cancelled download): "Désinstallation" or "Annulation".
+    func installed(_ key: SunlightGameKey) -> Bool? {
+        (details[key] ?? games.first { $0.key == key })?.installed
+    }
+
+    /// The banner on Accueil, Téléchargements and the game pages: the PC
+    /// waiting for a click, open questions, waits the server explains.
+    var notices: [SunlightNotice] {
+        SunlightDownloads.notices(Array(downloads.values), attention: attention,
+                                  prompts: supports(SunlightPrompts.feature) ? prompts.open : [],
+                                  installed: { self.installed($0) })
+    }
+
+    func notice(for item: GameItem) -> SunlightNotice? {
+        guard let key = item.key else { return nil }
+        return notices.first { $0.key == key }
+    }
+
+    /// Tap on a notice: a question opens again; a download opens its game.
+    func act(on notice: SunlightNotice) -> GameItem? {
+        if let id = notice.promptID {
+            reopenPrompt(id)
+            return nil
+        }
+        return notice.key.flatMap { key in items.first { $0.key == key } }
+    }
+
     var activeDownloads: [SunlightDownload] {
         SunlightDownloads.visible(Array(downloads.values)).filter { $0.state?.isActive ?? true }
             .sorted { ($0.requestedAt ?? .distantPast, $0.name ?? "") < ($1.requestedAt ?? .distantPast, $1.name ?? "") }
@@ -1042,7 +1089,38 @@ final class CompanionStore: ObservableObject {
 
     func install(_ item: GameItem) { perform(item, "install", success: "Installation de \(item.name) demandée") { try await $0.install($1) } }
     func uninstall(_ item: GameItem) { perform(item, "uninstall", success: "Désinstallation de \(item.name) demandée") { try await $0.uninstall($1) } }
-    func cancel(_ item: GameItem) { perform(item, "cancel", success: "Installation de \(item.name) annulée") { try await $0.cancel($1) } }
+    /// The download stays until the server says it is gone: Steam removes a
+    /// partial download later (`uninstalling`, with a hint), not at once.
+    func cancel(_ item: GameItem) {
+        guard let key = item.key, let client, !busy.contains(key) else { return }
+        busy.insert(key)
+        Task { @MainActor in
+            defer { self.busy.remove(key) }
+            do {
+                let answer = try await client.cancel(key)
+                let after = SunlightDownloads.afterCancel(self.downloads[key], answer: answer)
+                self.downloads[key] = after
+                if let state = after?.state { self.attention.stateChanged(key, to: state) } else { self.attention.gone(key) }
+                self.patch(key) { game in
+                    game.state = after?.state ?? .notInstalled
+                    game.progress = after?.progress
+                }
+                if let after {
+                    self.store.show(SunlightDownloads.hint(after) ?? "Annulation de \(item.name) en cours sur le PC")
+                } else {
+                    self.store.show("Installation de \(item.name) annulée")
+                }
+                self.scheduleRefresh(after: 1.5)
+            } catch {
+                if let error = error as? SunlightError, error.code == "busy" {
+                    // Steam: cancelling the update of an installed game would uninstall it.
+                    self.store.show("Sur Steam, annuler cette mise à jour désinstallerait le jeu : laisse-la finir, ou désinstalle-le.", error: true)
+                } else {
+                    self.report(error)
+                }
+            }
+        }
+    }
     func pause(_ item: GameItem) { perform(item, "pause") { try await $0.pause($1) } }
     func resume(_ item: GameItem) { perform(item, "resume") { try await $0.resume($1) } }
     func update(_ item: GameItem) { perform(item, "update", success: "Mise à jour de \(item.name) demandée") { try await $0.update($1) } }
@@ -1130,18 +1208,9 @@ final class CompanionStore: ObservableObject {
                 if let success { self.store.show(success) }
                 if action == "install" { self.patch(key) { if !$0.currentState.isActive { $0.state = .installRequested } } }
                 if action == "uninstall" { self.patch(key) { $0.state = .uninstalling } }
-                if action == "cancel" {
-                    self.downloads[key] = nil
-                    self.patch(key) { $0.state = .notInstalled; $0.progress = nil }
-                }
                 self.scheduleRefresh(after: 1.5)
             } catch {
-                if action == "cancel", let error = error as? SunlightError, error.code == "busy" {
-                    // Steam: cancelling the update of an installed game would uninstall it.
-                    self.store.show("Sur Steam, annuler cette mise à jour désinstallerait le jeu : laisse-la finir, ou désinstalle-le.", error: true)
-                } else {
-                    self.report(error)
-                }
+                self.report(error)
             }
         }
     }
@@ -1304,12 +1373,19 @@ final class CompanionStore: ObservableObject {
         self.games = games
         self.shortcuts = shortcuts
         self.downloads = Dictionary(downloads.map { ($0.key, $0) }, uniquingKeysWith: { _, b in b })
+        attention.clear()
         self.capabilities = capabilities
         providerNames = ["steam": "Steam", "lichii": "Lichii"]
         self.details = details
         self.system = system
         loadedHostID = hostID
         rebuildItems()
+    }
+
+    /// -MoonshineAttention: install.attention for a download, as received.
+    func installDemoAttention(_ key: SunlightGameKey) {
+        guard let download = downloads[key] else { return }
+        handle(.installAttention(download))
     }
 
     /// -MoonshinePrompt: open prompts answered locally, nothing sent.

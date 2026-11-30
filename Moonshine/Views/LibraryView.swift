@@ -148,6 +148,7 @@ struct LibraryView: View {
                 DownloadsView(hasFocus: focus == .grid && !searchOpen)
             }
             if searchOpen { searchResults.transition(.opacity) }
+            if tab == .home && !searchOpen { homeNotices }
             VStack(spacing: 10) {
                 Spacer(minLength: 0)
                 bottomBar
@@ -255,6 +256,21 @@ struct LibraryView: View {
     }
 
     // MARK: Home tab
+
+    /// The PC waits on something (a click for Steam, a question, a removal
+    /// held until the stream ends): floats over the hero until it moves on.
+    private var homeNotices: some View {
+        VStack {
+            NoticeBanner(notices: companion.notices, limit: 2) { notice in
+                if let item = companion.act(on: notice) { router.push(.game(hostID: item.hostID, appID: item.id)) }
+            }
+            .frame(maxWidth: 560)
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            Spacer(minLength: 0)
+        }
+        .animation(.easeInOut(duration: 0.25), value: companion.notices.map(\.id))
+    }
 
     private var homeTab: some View {
         GeometryReader { geo in
@@ -786,7 +802,8 @@ struct LibraryView: View {
                     tabButton(.home, title: "Accueil", symbol: "house", selectedSymbol: "house.fill")
                     tabButton(.library, title: "Bibliothèque", symbol: "square.grid.2x2", selectedSymbol: "square.grid.2x2.fill")
                     tabButton(.downloads, title: "Téléchargements", symbol: "arrow.down.to.line",
-                              badge: companion.activeDownloads.count)
+                              badge: companion.activeDownloads.count,
+                              badgeColor: companion.notices.contains { $0.isAttention } ? Theme.attention : Theme.teal)
                         .comingSoon(!companion.isConnected)
                     tabButton(.options, title: "Options", symbol: "slider.horizontal.3")
                 }
@@ -800,7 +817,7 @@ struct LibraryView: View {
     }
 
     private func tabButton(_ id: HomeTab, title: String, symbol: String, selectedSymbol: String? = nil,
-                           badge: Int = 0) -> some View {
+                           badge: Int = 0, badgeColor: Color = Theme.teal) -> some View {
         let selected = tab == id
         return Button { select(id) } label: {
             Image(systemName: selected ? (selectedSymbol ?? symbol) : symbol)
@@ -814,7 +831,7 @@ struct LibraryView: View {
                             .foregroundStyle(Theme.onAccent)
                             .padding(.horizontal, 5)
                             .frame(minWidth: 16, minHeight: 16)
-                            .background(Capsule().fill(Theme.teal))
+                            .background(Capsule().fill(badgeColor))
                             .offset(x: 10, y: -8)
                     }
                 }
@@ -1304,7 +1321,7 @@ extension CompanionStore {
             return (download(for: item)?.hint != nil ? "En attente" : "Demandé", true)
         case .queued: return (dependencies(for: item).isEmpty ? "En file" : "Prérequis", true)
         case .paused: return ("En pause", false)
-        case .uninstalling: return ("Désinstallation", false)
+        case .uninstalling: return (item.key.map { SunlightDownloads.removalWord(installed: installed($0)) } ?? "Désinstallation", false)
         case .notInstalled, .cancelled, .other: return ("À installer", false)
         }
     }

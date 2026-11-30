@@ -344,8 +344,12 @@ final class SunlightClient {
         _ = try await send(request("POST", gamePath(key) + "/uninstall"))
     }
 
-    func cancel(_ key: SunlightGameKey) async throws {
-        _ = try await send(request("POST", gamePath(key) + "/cancel"))
+    /// `202` with the download after the cancel: `not_installed` when the
+    /// request was dropped, `uninstalling` while the store client removes a
+    /// partial download (nil from an older server).
+    func cancel(_ key: SunlightGameKey) async throws -> SunlightDownload? {
+        let data = try await send(request("POST", gamePath(key) + "/cancel"))
+        return try? decoder.decode(SunlightDownload.self, from: data)
     }
 
     func pause(_ key: SunlightGameKey) async throws {

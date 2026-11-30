@@ -31,6 +31,10 @@ struct DownloadsView: View {
                         .foregroundStyle(Theme.textDim)
                         .padding(.top, 4)
 
+                    // What the PC waits on, until it moves on.
+                    NoticeBanner(notices: companion.notices, tap: act)
+                        .padding(.top, companion.notices.isEmpty ? 0 : 16)
+
                     if downloads.isEmpty {
                         VStack(spacing: 12) {
                             Image(systemName: "arrow.down.circle")
@@ -114,8 +118,8 @@ struct DownloadsView: View {
                 }
                 Text(detail(download))
                     .font(.system(size: 12.5))
-                    .foregroundStyle(download.hint != nil || companion.prompt(for: download.key) != nil
-                                     ? Color(red: 1, green: 0.85, blue: 0.5) : Theme.textDim)
+                    .foregroundStyle(SunlightDownloads.hint(download) != nil || companion.prompt(for: download.key) != nil
+                                     || companion.attention.needsAttention(download.key) ? Theme.attention : Theme.textDim)
                     .monospacedDigit()
                     .lineLimit(2)
             }
@@ -130,6 +134,9 @@ struct DownloadsView: View {
     private func detail(_ download: SunlightDownload) -> String {
         if let prompt = companion.prompt(for: download.key) { return companion.promptButtonTitle(prompt) }
         if let hint = SunlightDownloads.hint(download) { return hint }
+        if companion.attention.needsAttention(download.key) {
+            return SunlightDownloads.attentionText(download, installed: companion.installed(download.key))
+        }
         // A runtime installed first (Steam Linux Runtime): under its game.
         if let item = companion.item(for: download.key), let dependency = companion.dependencies(for: item).first {
             return SunlightDownloads.dependencyLine(dependency)
@@ -138,7 +145,7 @@ struct DownloadsView: View {
         case .installRequested: return "En attente de Steam sur \(pcName)…"
         case .queued: return "En file d'attente"
         case .paused: return "En pause" + (SunlightFormat.progressLine(download.progress).map { " · \($0)" } ?? "")
-        case .uninstalling: return "Désinstallation…"
+        case .uninstalling: return SunlightDownloads.removalWord(installed: companion.installed(download.key)) + "…"
         default: return SunlightFormat.progressLine(download.progress) ?? "Téléchargement…"
         }
     }
@@ -179,6 +186,11 @@ struct DownloadsView: View {
             return
         }
         guard let item = companion.item(for: download.key) else { return }
+        router.push(.game(hostID: item.hostID, appID: item.id))
+    }
+
+    private func act(_ notice: SunlightNotice) {
+        guard let item = companion.act(on: notice) else { return }
         router.push(.game(hostID: item.hostID, appID: item.id))
     }
 

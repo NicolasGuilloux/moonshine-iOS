@@ -180,7 +180,12 @@ struct GameDetailView: View {
                     .background(Capsule().fill(Theme.online.opacity(0.22)))
                     .overlay(Capsule().strokeBorder(Theme.tealLight.opacity(0.45)))
                 }
-                if item.state.isActive { downloadCard(item, pcName: pcName) }
+                if item.state.isActive {
+                    downloadCard(item, pcName: pcName)
+                } else if let notice = companion.notice(for: item) {
+                    // A question about a game not downloading (yet).
+                    NoticeBanner(notices: [notice]) { _ = companion.act(on: $0) }
+                }
                 ForEach(Array(list.enumerated()), id: \.element) { index, action in
                     if !action.isSetting { actionView(action, item: item, index: index) }
                 }
@@ -342,11 +347,17 @@ struct GameDetailView: View {
             case .queued: return "En file d'attente"
             case .downloading: return "Téléchargement"
             case .paused: return "En pause"
-            case .uninstalling: return "Désinstallation"
+            case .uninstalling: return SunlightDownloads.removalWord(installed: item.key.flatMap { companion.installed($0) })
             default: return companion.badge(for: item).text
             }
         }()
+        let attention = item.key.map { companion.attention.needsAttention($0) } ?? false
+        let waits = attention || state == .installRequested || state == .uninstalling
         return VStack(alignment: .leading, spacing: 10) {
+            if attention, let notice = companion.notice(for: item) {
+                // install.attention: the PC waits for a click, in any state.
+                NoticeRow(notice: notice, chevron: false)
+            }
             HStack {
                 Text(title).font(.system(size: 15, weight: .bold))
                 Spacer()
@@ -371,12 +382,17 @@ struct GameDetailView: View {
                         .foregroundStyle(Color(red: 1, green: 0.85, blue: 0.5))
                 }
                 .buttonStyle(.plain)
-            } else if let hint = SunlightDownloads.hint(download) {
-                // The server's words: what to confirm, or why it waits.
-                Label(hint, systemImage: state == .installRequested ? "exclamationmark.bubble.fill" : "info.circle")
+            } else if !attention, let hint = SunlightDownloads.hint(download) {
+                // The server's words: what to confirm, or why it waits
+                // (Steam removes a game once no stream runs).
+                Label(hint, systemImage: waits ? "exclamationmark.bubble.fill" : "info.circle")
                     .font(.system(size: 13))
-                    .foregroundStyle(state == .installRequested ? Color(red: 1, green: 0.85, blue: 0.5) : Theme.textDim)
+                    .foregroundStyle(waits ? Theme.attention : Theme.textDim)
                     .fixedSize(horizontal: false, vertical: true)
+            } else if !attention, state == .uninstalling {
+                Label("\(pcName) supprime les fichiers du jeu…", systemImage: "trash")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.textDim)
             } else if state == .installRequested {
                 Label("En attente de Steam sur \(pcName)…", systemImage: "hourglass")
                     .font(.system(size: 13))

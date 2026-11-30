@@ -124,7 +124,20 @@ enum DemoData {
             demoDownloads[1].hint = nil
             demoDownloads[1].promptID = "demo-prompt"
         }
-        companion.installDemo(hostID: "demo-1", record: record, games: games, downloads: demoDownloads,
+        if arguments.contains("-MoonshineAttention") {
+            // Portal 2's partial download cancelled during a stream: Steam
+            // removes it once nothing runs (Sunlight d7d4647), and Sunlight
+            // flagged it (install.attention).
+            demoDownloads[2].state = .uninstalling
+            demoDownloads[2].progress = nil
+            demoDownloads[2].hint = "Steam redémarre pour supprimer le jeu dès que plus aucun jeu ni stream ne tourne (un stream est en cours)."
+        }
+        var demoGames = games
+        if arguments.contains("-MoonshineAttention"), let i = demoGames.firstIndex(where: { $0.id == "620" }) {
+            demoGames[i].state = .uninstalling
+            demoGames[i].progress = nil
+        }
+        companion.installDemo(hostID: "demo-1", record: record, games: demoGames, downloads: demoDownloads,
                               capabilities: ["steam": all], details: [hades.key: hades], system: system, shortcuts: shortcuts)
         if arguments.contains("-MoonshinePrompt") || arguments.contains("-MoonshinePromptLater") {
             let prompt = SunlightPrompt(
@@ -138,6 +151,9 @@ enum DemoData {
                 ],
                 createdAt: Date(), expiresAt: Date().addingTimeInterval(600))
             companion.installDemoPrompts([prompt], later: arguments.contains("-MoonshinePromptLater"))
+        }
+        if arguments.contains("-MoonshineAttention") {
+            companion.installDemoAttention(SunlightGameKey(provider: "steam", id: "620"))
         }
     }
 
@@ -157,6 +173,7 @@ enum DemoData {
         case "download": router.push(.game(hostID: "demo-1", appID: "sunlight:steam/1030300"))
         case "toInstall": router.push(.game(hostID: "demo-1", appID: "sunlight:steam/753640"))
         case "celeste": router.push(.game(hostID: "demo-1", appID: "sunlight:steam/504230"))
+        case "portal": router.push(.game(hostID: "demo-1", appID: "sunlight:steam/620"))
         default: break
         }
     }
