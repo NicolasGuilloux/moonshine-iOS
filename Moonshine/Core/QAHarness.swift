@@ -16,7 +16,9 @@
 //  fallback that leaves the PC clean); stream.tap: a tap in the stream at
 //  the place written as "x y" (0...1 of the picture) in Documents/qa-tap.txt
 //  (as a touch does: the mouse there, then a click); stream.enter,
-//  stream.tab: those keys in the stream. Read the console with
+//  stream.tab: those keys in the stream; stream.pad: a controller (Xbox)
+//  arrives in the stream, so Sunshine creates its virtual pad; stream.guide:
+//  that pad's Guide button, pressed and released. Read the console with
 //  `xcrun simctl spawn booted log stream --predicate 'eventMessage CONTAINS "Moonshine QA"'`.
 //
 
@@ -48,7 +50,7 @@ final class QAHarness {
         current = harness
         Gamepad.shared.simulateConnected()
         var commands = pad.keys.map { "pad." + $0 }
-        commands += ["back", "landscape", "portrait", "dump", "stopall", "stream.tap", "stream.enter", "stream.tab"]
+        commands += ["back", "landscape", "portrait", "dump", "stopall", "stream.tap", "stream.enter", "stream.tab", "stream.pad", "stream.guide"]
         for command in commands {
             harness.observe("moonshine.qa." + command) { harness.run(command) }
         }
@@ -94,6 +96,8 @@ final class QAHarness {
         case "stream.tap": streamTap()
         case "stream.enter": streamKey(0x0D)
         case "stream.tab": streamKey(0x09)
+        case "stream.pad": streamPadArrives()
+        case "stream.guide": streamPadButton(Int32(SPECIAL_FLAG))
         default: break
         }
     }
@@ -141,6 +145,22 @@ final class QAHarness {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
             LiSendKeyboardEvent(code, CChar(KEY_ACTION_UP), 0)
             Self.log("stream key \(code)")
+        }
+    }
+
+    /// Controller 0 arrives in the stream (as a real pad does at connection).
+    private func streamPadArrives() {
+        let buttons: UInt32 = 0xFFFF | UInt32(PADDLE1_FLAG | PADDLE2_FLAG | PADDLE3_FLAG | PADDLE4_FLAG | MISC_FLAG)
+        let result = LiSendControllerArrivalEvent(0, 1, UInt8(LI_CTYPE_XBOX), buttons, UInt16(LI_CCAP_ANALOG_TRIGGERS))
+        Self.log("stream pad arrived (\(result))")
+    }
+
+    /// A button of controller 0, pressed and released.
+    private func streamPadButton(_ flag: Int32) {
+        LiSendMultiControllerEvent(0, 1, flag, 0, 0, 0, 0, 0, 0)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+            LiSendMultiControllerEvent(0, 1, 0, 0, 0, 0, 0, 0, 0)
+            Self.log("stream pad button \(flag)")
         }
     }
 
