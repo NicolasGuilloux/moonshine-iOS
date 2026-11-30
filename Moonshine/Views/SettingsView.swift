@@ -44,9 +44,9 @@ struct SettingsView: View {
                                 }
                             }
                         }
-                        .padding(.vertical, 6)
-                        .padding(.horizontal, 4)
+                        .focusGlowRoom()
                     }
+                    .focusGlowOutset()
                     .scrollIndicators(.hidden)
                     .onChange(of: focus) { _, i in withAnimation { proxy.scrollTo(i, anchor: .center) } }
                 }

@@ -60,9 +60,9 @@ struct BitrateView: View {
                                 .padding(.horizontal, 6)
                                 .padding(.top, 6)
                         }
-                        .padding(.vertical, 6)
-                        .padding(.horizontal, 4)
+                        .focusGlowRoom()
                     }
+                    .focusGlowOutset()
                     .scrollIndicators(.hidden)
                     .onChange(of: focus) { _, i in withAnimation { proxy.scrollTo(i, anchor: .center) } }
                 }

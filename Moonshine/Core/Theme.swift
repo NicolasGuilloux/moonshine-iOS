@@ -83,6 +83,28 @@ extension View {
     func focusRing(_ focused: Bool, corner: CGFloat = Theme.corner, scale: CGFloat = 1.06) -> some View {
         modifier(FocusRing(focused: focused, corner: corner, scale: scale))
     }
+
+    /// On the rows of a list in a scroll view, which clips: room for the
+    /// focused row's glow (its blur spreads about twice its radius, and
+    /// mostly downwards) and its scale. Pair it with `focusGlowOutset()` on
+    /// the scroll view.
+    func focusGlowRoom() -> some View {
+        padding(.top, 22).padding(.bottom, 40).padding(.horizontal, 48)
+    }
+
+    /// On that scroll view: its rows stay where they were without the room.
+    /// Above, it reaches no further than the screen header's spacing (rows
+    /// scrolled up must not cover the subtitle) and fades out there: the
+    /// glow's tail and the scrolled rows go soft instead of being cut.
+    func focusGlowOutset() -> some View {
+        mask {
+            VStack(spacing: 0) {
+                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 18)
+                Color.black
+            }
+        }
+        .padding(.horizontal, -44).padding(.top, -16).padding(.bottom, -34)
+    }
 }
 
 /// A controller button glyph, shown inside buttons when a controller is connected.

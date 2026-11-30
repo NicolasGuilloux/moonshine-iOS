@@ -38,14 +38,9 @@ struct HostsView: View {
                                 .id(addIndex)
                                 .onTapGesture { router.push(.addHost) }
                         }
-                        // Room for the focused row's glow (and its scale)
-                        // inside the scroll view, which clips…
-                        .padding(.vertical, 40)
-                        .padding(.horizontal, 48)
+                        .focusGlowRoom()
                     }
-                    // …while the rows stay where they were.
-                    .padding(.horizontal, -44)
-                    .padding(.vertical, -34)
+                    .focusGlowOutset()
                     .scrollIndicators(.hidden)
                     .onChange(of: focus) { _, i in withAnimation { proxy.scrollTo(i, anchor: .center) } }
                 }
