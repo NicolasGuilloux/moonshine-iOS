@@ -1,8 +1,10 @@
 name: Release IPA
 
 # Every push to main builds the IPA, publishes it as a pre-release named
-# build-<run number> and updates the AltStore / SideStore source served by
-# GitHub Pages, so phones get each new build. A v* tag does the same as a
+# build-<run number> ("Moonshine 0.1.0 (build 19)") and updates the AltStore /
+# SideStore source served by GitHub Pages, so phones get each new build. The
+# version is the project's MARKETING_VERSION, the build number the run
+# number. A v* tag matching MARKETING_VERSION (v0.2.0) does the same as a
 # regular (latest) release. A manual run on any other branch only uploads the
 # IPA as an artifact.
 on:
@@ -43,19 +45,28 @@ jobs:
 
       - name: Resolve version
         id: version
+        # The version is the app's MARKETING_VERSION (0.y.z): the clone also
+        # carries Moonlight's own tags (v2.6.0, v3.0.0...), so builds never
+        # take theirs from a tag. A v* tag only names a release, and must
+        # match the project's version.
         run: |
+          versions=$(grep 'MARKETING_VERSION' Moonshine.xcodeproj/project.pbxproj | sed -E 's/.*= ([^;]+);/\1/' | sort -u)
+          if [[ $(echo "$versions" | wc -l) -ne 1 ]]; then
+            echo "::error::The targets disagree on MARKETING_VERSION: $(echo $versions)"; exit 1
+          fi
+          project="$versions"
+          if [[ ! "$project" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::MARKETING_VERSION '$project' is not x.y.z"; exit 1
+          fi
           if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
             version="${GITHUB_REF_NAME#v}"
+            if [[ "$version" != "$project" ]]; then
+              echo "::error::Tag $GITHUB_REF_NAME does not match MARKETING_VERSION $project: bump the project first"; exit 1
+            fi
             tag="$GITHUB_REF_NAME"
             publish=true
           else
-            # Builds carry the last v* tag's version, or the project's one.
-            last=$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)
-            if [[ -n "$last" ]]; then
-              version="${last#v}"
-            else
-              version=$(grep -m1 'MARKETING_VERSION' Moonshine.xcodeproj/project.pbxproj | sed -E 's/.*= ([^;]+);/\1/')
-            fi
+            version="$project"
             tag="build-$GITHUB_RUN_NUMBER"
             [[ "$GITHUB_REF" == "refs/heads/main" ]] && publish=true || publish=false
           fi
@@ -110,9 +121,13 @@ jobs:
 
       - name: Release notes
         if: steps.version.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
-            prev=$(git describe --tags --abbrev=0 --match 'v*' "${GITHUB_REF_NAME}^" 2>/dev/null || true)
+            # The previous Moonshine release (not a Moonlight tag of the clone).
+            prev=$(gh release list --exclude-drafts --exclude-pre-releases --json tagName \
+              --jq "[.[].tagName | select(startswith(\"v\") and . != \"$GITHUB_REF_NAME\")][0] // empty")
           else
             prev=$(git describe --tags --abbrev=0 --match 'build-*' HEAD 2>/dev/null || true)
           fi

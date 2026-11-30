@@ -652,7 +652,7 @@ struct LibraryView: View {
                 .padding(.top, 16)
                 .comingSoon(store.selectedHost == nil)
 
-                Text("Moonshine · basé sur Moonlight (GPLv3), compatible Sunshine.")
+                Text("Moonshine \(Self.appVersion) · basé sur Moonlight (GPLv3), compatible Sunshine.")
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.textDim)
                     .padding(.top, 16)
@@ -673,12 +673,21 @@ struct LibraryView: View {
     }
 
     /// The companion's state, in the Options tab.
+    /// "0.1.0 (12)": the release and the build number (the CI run).
+    static let appVersion: String = {
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info?["CFBundleVersion"] as? String
+        return build.map { "\(version) (\($0))" } ?? version
+    }()
+
     private var companionLabel: String {
         switch companion.status {
         case .none: return companion.discoveredForSelected == nil ? "Non détecté" : "Détecté"
         case .unpaired: return "À appairer"
         case .connecting: return "Connexion…"
-        case .connected: return "Connecté" + (companion.info?.version.map { " · v\($0)" } ?? "")
+        // "v1.2.0", but a commit ("cfd97cc") as it is.
+        case .connected: return "Connecté" + (companion.info?.version.map { " · " + ($0.first?.isNumber == true ? "v\($0)" : $0) } ?? "")
         case .unreachable: return "Injoignable"
         }
     }
