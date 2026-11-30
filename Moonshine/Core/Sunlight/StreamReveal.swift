@@ -229,6 +229,83 @@ struct StreamReveal: Equatable {
     }
 }
 
+/// After "Afficher le stream", before Sunlight saw the game: the launch can
+/// still fail behind the stream (Steam's dialog left unanswered, a game that
+/// never starts or closes at once). Then the stream closes and the usual
+/// popup says why, as when the launch screen is still up. A game seen on
+/// screen, played a while, or stopped (by the user or Sunlight) ends
+/// without a popup. Pure logic, kept apart from the app so it can be tested.
+struct ShownLaunch: Equatable {
+    enum Timing {
+        /// A game that exits (or vanishes) this long after it was shown,
+        /// never detected, was played: its end is no failure. A failed
+        /// launch (end_reason `failed`) is told whenever it comes.
+        static let quickExit: TimeInterval = 90
+    }
+
+    let shownAt: Date
+    /// Sunlight saw the game on screen: nothing more to tell.
+    private(set) var detected: Bool
+    /// The launch failed: what the popup says.
+    private(set) var stop: LaunchStop?
+    /// The game ended with nothing to tell (played, or stopped).
+    private(set) var ended = false
+    private(set) var seenSessionID: String?
+    private(set) var missingSince: Date?
+
+    /// When `reveal` was shown on request at `date`.
+    init(_ reveal: StreamReveal, at date: Date) {
+        shownAt = date
+        detected = reveal.detected
+        seenSessionID = reveal.seenSessionID
+    }
+
+    /// Whether the launch is still followed: not detected, not over.
+    var watching: Bool { !detected && stop == nil && !ended }
+
+    /// game.ready (or a polled session with `ready`): a real detection ends
+    /// the watch; `timeout` does not.
+    mutating func gameReady(reason: String?) {
+        if StreamReveal.isDetection(reason) { detected = true }
+    }
+
+    /// game.stopped for the game (or a polled ended session).
+    mutating func gameEnded(_ session: SunlightSession, at date: Date) {
+        guard watching, let end = LaunchStop(session: session) else { return }
+        if Self.isFailure(end, shownFor: date.timeIntervalSince(shownAt)) { stop = end } else { ended = true }
+    }
+
+    /// Whether an end, `shownFor` seconds after the stream was shown, is a
+    /// failed launch to tell.
+    static func isFailure(_ end: LaunchStop, shownFor: TimeInterval) -> Bool {
+        switch end.kind {
+        case .failed: return true
+        case .exited, .vanished: return shownFor < Timing.quickExit
+        case .stopped: return false
+        }
+    }
+
+    /// A poll of GET /v1/sessions (`list` nil: it failed), as on the launch
+    /// screen: a session seen then gone ended (`StreamReveal.Timing.vanishGrace`
+    /// lets game.stopped, which says why, come first).
+    mutating func polled(_ list: [SunlightSession]?, key: SunlightGameKey, at date: Date) {
+        guard let list, watching else { return }
+        if let session = list.last(where: { $0.key == key && (seenSessionID == nil || $0.id == seenSessionID) }) {
+            seenSessionID = session.id
+            missingSince = nil
+            if !session.isLive { gameEnded(session, at: date) }
+            else if session.ready == true { gameReady(reason: session.readyReason) }
+            return
+        }
+        guard let seen = seenSessionID else { return }
+        let since = missingSince ?? date
+        missingSince = since
+        guard date.timeIntervalSince(since) >= StreamReveal.Timing.vanishGrace else { return }
+        let end = LaunchStop(kind: .vanished, sessionID: seen)
+        if Self.isFailure(end, shownFor: date.timeIntervalSince(shownAt)) { stop = end } else { ended = true }
+    }
+}
+
 /// What a launch waits for on the PC: Steam's dialog (a licence agreement
 /// to accept...), answered through the stream or on the PC.
 struct LaunchAttention: Equatable {

@@ -70,6 +70,11 @@ final class StreamLauncher {
     /// After the stream ended under the launch screen: a game.stopped that
     /// comes a moment later still says why (StreamReveal.Timing.lateStop).
     private var lateStopWatch: AnyCancellable?
+    /// After "Afficher le stream" before the game was detected: the launch
+    /// can still fail behind the stream (ShownLaunch).
+    private var shown: ShownLaunch?
+    private var shownSignals: AnyCancellable?
+    private var shownTimer: Timer?
 
     /// The reveal's timeline in the console (debug builds).
     private func trace(_ step: String) {
@@ -204,6 +209,7 @@ final class StreamLauncher {
 
     private func begin(_ item: GameItem, bitrateKbps: Int?, resume: Bool = false) {
         lateStopWatch = nil
+        stopShownWatch()
         store.launching = item
         let work = DispatchWorkItem { [weak self] in
             self?.pending = nil
@@ -372,8 +378,12 @@ final class StreamLauncher {
         // listen a moment for why it ended.
         if let reveal, reveal.waitsForGame, reveal.stop == nil, let launch = revealLaunch, let key = launch.item.key {
             watchLateStop(key, launch: launch)
+        } else if let shown, shown.watching, let launch = revealLaunch, let key = launch.item.key {
+            // Shown on request, the game not seen yet: the same, by its rules.
+            watchLateStop(key, launch: launch, shown: shown)
         }
         stopRevealWatch()
+        stopShownWatch()
         streamController = nil
         navigation?.landscapeOnly = false
         Gamepad.shared.resume()
@@ -490,9 +500,14 @@ final class StreamLauncher {
     /// "Afficher le stream" (or A) on the launch screen: offered when
     /// Sunlight cannot tell that the game is on screen.
     func showStreamNow() {
-        guard let controller = streamController, controller.parent != nil, reveal?.firstFrameAt != nil else { return }
+        guard let controller = streamController, controller.parent != nil, let reveal, reveal.firstFrameAt != nil else { return }
         trace("shown on request")
+        let token = generation
         revealStream()
+        // Sunlight has not seen the game: its launch can still fail.
+        if reveal.waitsForGame, !reveal.detected, let key = revealLaunch?.item.key {
+            watchShownLaunch(ShownLaunch(reveal, at: Date()), key: key, token: token)
+        }
     }
 
     /// The game is ready: input goes to the stream, the controllers leave
@@ -514,9 +529,66 @@ final class StreamLauncher {
         reveal = nil
     }
 
+    // MARK: Shown on request
+
+    /// Follows a launch shown on request (game.ready, game.stopped, polled
+    /// sessions) until the game is detected or ends. A failed launch closes
+    /// the stream with the usual popup.
+    private func watchShownLaunch(_ watch: ShownLaunch, key: SunlightGameKey, token: Int) {
+        stopShownWatch()
+        shown = watch
+        lastSessionPoll = Date()
+        shownSignals = companion.sessionSignals
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] signal in
+                guard let self, self.generation == token, self.shown != nil else { return }
+                switch signal {
+                case .ready(let k, let reason, _) where k == key: self.shown?.gameReady(reason: reason)
+                case .stopped(let session) where session.key == key: self.shown?.gameEnded(session, at: Date())
+                default: return
+                }
+                self.trace("shown: \(signal)")
+                self.checkShown()
+            }
+        shownTimer = Timer.scheduledTimer(withTimeInterval: StreamReveal.Timing.pollInterval, repeats: true) { [weak self] _ in
+            guard let self, self.generation == token, self.shown != nil, !self.pollingSession else { return }
+            self.pollingSession = true
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                let list = await self.companion.fetchSessions()
+                self.pollingSession = false
+                guard self.generation == token, self.shown != nil else { return }
+                self.shown?.polled(list, key: key, at: Date())
+                self.checkShown()
+            }
+        }
+    }
+
+    private func checkShown() {
+        guard let shown else { return }
+        if let stop = shown.stop, let launch = revealLaunch {
+            trace("game ended after it was shown on request: \(stop.kind) \(stop.errorCode ?? stop.endReason ?? "")")
+            stopShownWatch()
+            generation += 1
+            leaveLaunch(MoonshineErrors.alert(stop, game: launch.item.name, host: launch.host),
+                        item: launch.item, bitrateKbps: launch.bitrateKbps)
+        } else if !shown.watching {
+            trace(shown.detected ? "shown: detected" : "shown: ended normally")
+            stopShownWatch()
+        }
+    }
+
+    private func stopShownWatch() {
+        shownTimer?.invalidate()
+        shownTimer = nil
+        shownSignals = nil
+        shown = nil
+    }
+
     /// The stream ended before the game was shown: a game.stopped for it
-    /// within `lateStop` seconds opens the popup (the menus are back).
-    private func watchLateStop(_ key: SunlightGameKey, launch: (item: GameItem, bitrateKbps: Int?, host: String?)) {
+    /// within `lateStop` seconds opens the popup (the menus are back). With
+    /// `shown` (shown on request), ShownLaunch decides what is a failure.
+    private func watchLateStop(_ key: SunlightGameKey, launch: (item: GameItem, bitrateKbps: Int?, host: String?), shown: ShownLaunch? = nil) {
         let until = Date().addingTimeInterval(StreamReveal.Timing.lateStop)
         let token = generation
         lateStopWatch = companion.sessionSignals
@@ -524,9 +596,14 @@ final class StreamLauncher {
             .sink { [weak self] signal in
                 guard let self, Date() < until else { self?.lateStopWatch = nil; return }
                 guard self.generation == token, self.store.launching == nil,
-                      case .stopped(let session) = signal, session.key == key, let stop = LaunchStop(session: session),
-                      // Not "stopped": the stream's end (the user leaving) may be why.
-                      stop.kind == .failed || stop.kind == .exited else { return }
+                      case .stopped(let session) = signal, session.key == key, let stop = LaunchStop(session: session) else { return }
+                if var shown {
+                    shown.gameEnded(session, at: Date())
+                    guard shown.stop != nil else { self.lateStopWatch = nil; return }
+                } else {
+                    // Not "stopped": the stream's end (the user leaving) may be why.
+                    guard stop.kind == .failed || stop.kind == .exited else { return }
+                }
                 self.lateStopWatch = nil
                 self.trace("game ended after the stream: \(stop.kind)")
                 self.store.present(MoonshineErrors.alert(stop, game: launch.item.name, host: launch.host), hostID: launch.item.hostID,
