@@ -46,6 +46,7 @@
     StreamView *_streamView;
     UIScrollView *_scrollView;
     BOOL _userIsInteracting;
+    BOOL _firstFrameReported;
     CGSize _keyboardSize;
     
 #if !TARGET_OS_TV
@@ -107,8 +108,11 @@
     _controllerSupport = [[ControllerSupport alloc] initWithConfig:self.streamConfig delegate:self];
     _inactivityTimer = nil;
     
+    _controllerSupport.inputSuppressed = _inputSuppressed;
+    
     _streamView = [[StreamView alloc] initWithFrame:self.view.frame];
     [_streamView setupStreamView:_controllerSupport interactionDelegate:self config:self.streamConfig];
+    _streamView.inputSuppressed = _inputSuppressed;
     
 #if TARGET_OS_TV
     if (!_menuTapGestureRecognizer || !_menuDoubleTapGestureRecognizer || !_playPauseTapGestureRecognizer) {
@@ -209,6 +213,12 @@
     [self.view addSubview:_stageLabel];
     [self.view addSubview:_spinner];
     [self.view addSubview:_tipLabel];
+}
+
+- (void)setInputSuppressed:(BOOL)inputSuppressed {
+    _inputSuppressed = inputSuppressed;
+    _controllerSupport.inputSuppressed = inputSuppressed;
+    _streamView.inputSuppressed = inputSuppressed;
 }
 
 - (UIView *)viewForZoomingInScrollView:(UIScrollView *)scrollView {
@@ -378,6 +388,10 @@
         [self->_streamView showOnScreenControls];
         
         [self->_controllerSupport connectionEstablished];
+        
+        if (self.connectionStartedHandler) {
+            self.connectionStartedHandler();
+        }
         
         if (self->_settings.statsOverlay) {
             self->_statsUpdateTimer = [NSTimer scheduledTimerWithTimeInterval:1.0f
@@ -623,6 +637,17 @@
 - (void) videoContentShown {
     [_spinner stopAnimating];
     [self.view setBackgroundColor:[UIColor blackColor]];
+    
+    // Called by the decoder for every IDR frame: report the first one only.
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (self->_firstFrameReported) {
+            return;
+        }
+        self->_firstFrameReported = YES;
+        if (self.firstFrameHandler) {
+            self.firstFrameHandler();
+        }
+    });
 }
 
 - (void)didReceiveMemoryWarning

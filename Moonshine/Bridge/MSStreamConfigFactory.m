@@ -101,6 +101,29 @@
     return controller;
 }
 
++ (void) observeStream:(UIViewController*)controller
+             connected:(void (^)(void))connected
+            firstFrame:(void (^)(void))firstFrame {
+    if (![controller isKindOfClass:[StreamFrameViewController class]]) {
+        return;
+    }
+    StreamFrameViewController* stream = (StreamFrameViewController*)controller;
+    stream.connectionStartedHandler = connected;
+    stream.firstFrameHandler = firstFrame;
+}
+
++ (void) setInputSuppressed:(BOOL)suppressed onStream:(UIViewController*)controller {
+    if ([controller isKindOfClass:[StreamFrameViewController class]]) {
+        ((StreamFrameViewController*)controller).inputSuppressed = suppressed;
+    }
+}
+
++ (void) endStream:(UIViewController*)controller {
+    if ([controller isKindOfClass:[StreamFrameViewController class]]) {
+        [(StreamFrameViewController*)controller returnToMainFrame];
+    }
+}
+
 + (uint32_t) preferredCodecOf:(TemporarySettings*)settings {
     return (uint32_t)settings.preferredCodec;
 }

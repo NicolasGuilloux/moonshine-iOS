@@ -2,10 +2,12 @@
 //  StreamLauncher.swift
 //  Moonshine
 //
-//  Starts a stream with Moonlight's stream view, in landscape, and gives
-//  the controllers back to the menus when it ends.
+//  Starts a stream with Moonlight's stream view, in landscape, under the
+//  launch screen, reveals it once the game is ready (StreamReveal), and
+//  gives the controllers back to the menus when it ends.
 //
 
+import Combine
 import UIKit
 
 final class RootNavigationController: UINavigationController, UINavigationControllerDelegate {
@@ -41,6 +43,8 @@ final class StreamLauncher {
     let store: HostStore
     let prefs: StreamPrefs
     let companion: CompanionStore
+    /// The launch screen, above the stream until it is revealed.
+    var curtain: LaunchCurtain?
 
     init(store: HostStore, prefs: StreamPrefs, companion: CompanionStore) {
         self.store = store
@@ -51,6 +55,23 @@ final class StreamLauncher {
     private var pending: DispatchWorkItem?
     /// Bumped on cancel, so a quit that returns late does not launch.
     private var generation = 0
+
+    /// The stream view while it runs (under the launch screen, then shown).
+    private weak var streamController: UIViewController?
+    /// While the launch screen covers the stream: when to lift it.
+    private var reveal: StreamReveal?
+    private var revealTimer: Timer?
+    private var revealSignals: AnyCancellable?
+    private var lastSessionPoll = Date.distantPast
+    private var pollingSession = false
+    private var revealStart = Date()
+
+    /// The reveal's timeline in the console (debug builds).
+    private func trace(_ step: String) {
+        #if DEBUG
+        NSLog("Moonshine launch: %@ at +%.1f s", step, Date().timeIntervalSince(revealStart))
+        #endif
+    }
 
     /// A Sunshine app of the top bar (Desktop, Big Picture), without a
     /// Sunlight that offers them as shortcuts.
@@ -160,12 +181,19 @@ final class StreamLauncher {
         store.switchRequest = nil
     }
 
+    /// Annuler (or B) on the launch screen. Before the stream: nothing
+    /// starts. While the stream runs under the launch screen: disconnects,
+    /// as the edge swipe does (the game keeps running on the PC).
     func cancelLaunch() {
         generation += 1
         pending?.cancel()
         pending = nil
         store.closingName = nil
         store.queueingOnPC = false
+        if let controller = streamController, controller.parent != nil {
+            stopRevealWatch()
+            MSStreamConfigFactory.endStream(controller)
+        }
         store.launching = nil
     }
 
@@ -176,7 +204,7 @@ final class StreamLauncher {
             if item.app == nil, !resume {
                 self?.queueThenStream(item, bitrateKbps: bitrateKbps)
             } else {
-                self?.startStream(item, bitrateKbps: bitrateKbps)
+                self?.startStream(item, bitrateKbps: bitrateKbps, resume: resume)
             }
         }
         pending = work
@@ -209,7 +237,7 @@ final class StreamLauncher {
                     self.store.switchRequest = SwitchRequest(item: item, running: runningItem, bitrateKbps: bitrateKbps)
                     return
                 }
-                self.startStream(item, bitrateKbps: bitrateKbps)
+                self.startStream(item, bitrateKbps: bitrateKbps, resume: false)
             case .failure(let error):
                 self.store.launching = nil
                 self.store.show((error as? LocalizedError)?.errorDescription ?? "Lancement impossible", error: true)
@@ -233,7 +261,9 @@ final class StreamLauncher {
         }
     }
 
-    private func startStream(_ item: GameItem, bitrateKbps: Int?) {
+    /// Pushes the stream view under the launch screen. It connects and
+    /// decodes right away; the launch screen stays until `revealStream()`.
+    private func startStream(_ item: GameItem, bitrateKbps: Int?, resume: Bool) {
         guard let navigation, navigation.viewControllers.count == 1,
               let app = streamApp(for: item), let host = app.host else { store.launching = nil; return }
         #if DEBUG
@@ -250,28 +280,149 @@ final class StreamLauncher {
         if item.remote?.isShortcut != true { store.markPlayed(item) }
         store.streamWillStart()
         companion.streamWillStart()
-        Gamepad.shared.suspend()
+        let token = generation
+        watchReveal(item, controller: controller, resume: resume, token: token)
 
-        navigation.onReturnToRoot = { [weak self, weak navigation] in
-            navigation?.landscapeOnly = false
-            Gamepad.shared.resume()
-            self?.store.launching = nil
-            self?.store.streamDidEnd()
-            self?.companion.streamDidEnd()
-        }
+        navigation.onReturnToRoot = { [weak self] in self?.streamEnded() }
         navigation.landscapeOnly = true
 
-        // The stream view takes its size when it loads, so rotate first.
+        let push: (Bool) -> Void = { [weak self, weak navigation] animated in
+            guard let self, let navigation else { return }
+            guard self.generation == token else {
+                // Cancelled while rotating: nothing was pushed.
+                navigation.onReturnToRoot = nil
+                self.streamEnded()
+                return
+            }
+            navigation.pushViewController(controller, animated: animated)
+            self.curtain?.bringToFront()
+        }
+        // The stream view takes its size when it loads, so rotate first. The
+        // launch screen fills the screen through the rotation.
         let scene = navigation.view.window?.windowScene
         if scene?.interfaceOrientation.isLandscape ?? true {
-            navigation.pushViewController(controller, animated: true)
+            push(true)
         } else {
             scene?.requestGeometryUpdate(.iOS(interfaceOrientations: .landscape))
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak navigation] in
-                navigation?.pushViewController(controller, animated: false)
-            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { push(false) }
         }
-        // Off screen behind the stream: clear it so it is gone on return.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in self?.store.launching = nil }
+    }
+
+    /// Back to the menus: the stream ended, failed, or was cancelled.
+    private func streamEnded() {
+        stopRevealWatch()
+        streamController = nil
+        navigation?.landscapeOnly = false
+        Gamepad.shared.resume()
+        store.launching = nil
+        store.streamDidEnd()
+        companion.streamDidEnd()
+    }
+
+    // MARK: Reveal
+
+    /// Follows the stream view (connected, first frame) and Sunlight's
+    /// signals for `item` (game.started, game.ready, polled sessions) until
+    /// StreamReveal says the game is ready. Meanwhile the stream gets no
+    /// input: the controller drives the launch screen (B cancels).
+    private func watchReveal(_ item: GameItem, controller: UIViewController, resume: Bool, token: Int) {
+        stopRevealWatch()
+        let desktop = item.remote?.isShortcut == true && item.key?.id == ModeButton.desktop.shortcutID
+        var reveal = StreamReveal(mode: StreamReveal.mode(sunlightGame: item.app == nil, desktop: desktop, resume: resume,
+                                                          serverHasGameReady: companion.supports(StreamReveal.gameReadyFeature)))
+        if reveal.waitsForGame, let key = item.key, let session = companion.session(for: key) {
+            // Already reported before the stream view runs.
+            if session.ready == true { reveal.gameReady(at: Date(), reason: session.readyReason) }
+            else if session.state == "running" { reveal.gameStarted(at: Date()) }
+        }
+        self.reveal = reveal
+        revealStart = Date()
+        trace("stream view (\(reveal.mode))")
+        streamController = controller
+        curtain?.phase = reveal.phase
+        lastSessionPoll = .distantPast
+
+        MSStreamConfigFactory.setInputSuppressed(true, onStream: controller)
+        MSStreamConfigFactory.observeStream(controller, connected: { [weak self] in
+            guard let self, self.generation == token else { return }
+            self.reveal?.connected(at: Date())
+            self.trace("connected")
+            self.checkReveal()
+        }, firstFrame: { [weak self] in
+            guard let self, self.generation == token else { return }
+            self.reveal?.firstFrame(at: Date())
+            self.trace("first frame")
+            self.checkReveal()
+        })
+
+        if let key = item.key, reveal.waitsForGame {
+            revealSignals = companion.sessionSignals
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] signal in
+                    guard let self, self.generation == token else { return }
+                    let now = Date()
+                    switch signal {
+                    case .started(let k) where k == key: self.reveal?.gameStarted(at: now)
+                    case .ready(let k, let reason) where k == key: self.reveal?.gameReady(at: now, reason: reason)
+                    case .stopped(let k) where k == key: self.reveal?.gameStopped(at: now)
+                    default: return
+                    }
+                    self.trace("\(signal)")
+                    self.checkReveal()
+                }
+        }
+        revealTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+            guard let self, self.generation == token else { return }
+            self.checkReveal()
+            if let key = item.key { self.pollSessionIfDue(key, token: token) }
+        }
+    }
+
+    /// GET /v1/sessions every few seconds while waiting for the game: a
+    /// backstop for an event that does not come.
+    private func pollSessionIfDue(_ key: SunlightGameKey, token: Int) {
+        guard let reveal, reveal.waitsForGame, reveal.connectedAt != nil, !pollingSession,
+              Date().timeIntervalSince(lastSessionPoll) >= StreamReveal.Timing.pollInterval else { return }
+        pollingSession = true
+        lastSessionPoll = Date()
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let session = await self.companion.fetchSession(for: key)
+            self.pollingSession = false
+            guard self.generation == token, self.reveal != nil, let session else { return }
+            if session.ready == true {
+                if self.reveal?.readyAt == nil { self.trace("polled: ready (\(session.readyReason ?? "?"))") }
+                self.reveal?.gameReady(at: Date(), reason: session.readyReason)
+            } else if session.state == "running" {
+                if self.reveal?.gameStartedAt == nil { self.trace("polled: running") }
+                self.reveal?.gameStarted(at: Date())
+            }
+            self.checkReveal()
+        }
+    }
+
+    private func checkReveal() {
+        guard let reveal else { return }
+        if curtain?.phase != reveal.phase { curtain?.phase = reveal.phase }
+        if reveal.shouldReveal(at: Date()) { revealStream() }
+    }
+
+    /// The game is ready: input goes to the stream, the controllers leave
+    /// the menus, and the launch screen fades out.
+    private func revealStream() {
+        guard let controller = streamController else { return }
+        trace("revealed")
+        stopRevealWatch()
+        MSStreamConfigFactory.setInputSuppressed(false, onStream: controller)
+        Gamepad.shared.suspend()
+        companion.streamRevealed()
+        store.launching = nil
+    }
+
+    private func stopRevealWatch() {
+        revealTimer?.invalidate()
+        revealTimer = nil
+        revealSignals = nil
+        reveal = nil
     }
 }

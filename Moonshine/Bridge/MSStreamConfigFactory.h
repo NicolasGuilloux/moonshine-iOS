@@ -22,6 +22,20 @@ NS_ASSUME_NONNULL_BEGIN
 /// factory because its header pulls in the generated Swift header.
 + (UIViewController*) streamControllerForApp:(TemporaryApp*)app bitrateKbps:(NSInteger)bitrateKbps;
 
+/// Calls back on the main thread once the stream's connection is up, and
+/// once at its first decoded frame. `controller` comes from
+/// streamControllerForApp:bitrateKbps:.
++ (void) observeStream:(UIViewController*)controller
+             connected:(void (^)(void))connected
+            firstFrame:(void (^)(void))firstFrame;
+
+/// While YES, controller, mouse and keyboard input stays on the device.
++ (void) setInputSuppressed:(BOOL)suppressed onStream:(UIViewController*)controller;
+
+/// Ends the stream the way the stream view does (edge swipe, quit combo):
+/// pops back to the root, which disconnects.
++ (void) endStream:(UIViewController*)controller;
+
 /// The codec preference of the settings (0 auto, 1 H.264, 2 HEVC, 3 AV1).
 + (uint32_t) preferredCodecOf:(TemporarySettings*)settings;
 

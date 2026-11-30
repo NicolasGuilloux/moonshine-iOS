@@ -33,13 +33,6 @@ struct RootView: View {
             }
         }
         .overlay {
-            if let item = store.launching {
-                LaunchOverlay(item: item)
-                    .transition(.opacity)
-                    .zIndex(50)
-            }
-        }
-        .overlay {
             if let request = store.switchRequest {
                 SwitchPrompt(request: request)
                     .transition(.opacity)
@@ -48,6 +41,7 @@ struct RootView: View {
         }
         .overlay {
             // A question of the PC's provider ("prompts"); one at a time.
+            // The launch screen (LaunchScreen) sits above all of this.
             if let prompt = companion.prompts.presented, store.launching == nil, store.switchRequest == nil {
                 PromptSheet(prompt: prompt)
                     .id(prompt.id)
@@ -56,7 +50,6 @@ struct RootView: View {
             }
         }
         .animation(.easeInOut(duration: 0.2), value: companion.prompts.presented?.id)
-        .animation(.easeInOut(duration: 0.25), value: store.launching?.id)
         .animation(.easeInOut(duration: 0.2), value: store.switchRequest?.item.id)
         .preferredColorScheme(.dark)
         .onChange(of: store.pairing) { _, state in
@@ -78,95 +71,6 @@ struct RootView: View {
         case .sunshine: SunshineSettingsView()
         case .bitrate(let hostID, let appID): BitrateView(hostID: hostID, appID: appID)
         case .companion: CompanionView()
-        }
-    }
-}
-
-/// "Lancement sur <PC>": shown from the tap on Play until the stream view
-/// takes over. Moonlight reports the connection stages inside the stream
-/// view, so only the first step is live here; the next ones stay pending.
-struct LaunchOverlay: View {
-    let item: GameItem
-    @EnvironmentObject private var store: HostStore
-    @Environment(\.launcher) private var launcher
-    @SwiftUI.State private var start = Date()
-
-    var body: some View {
-        let host = store.hosts.first { $0.uuid == item.hostID }
-        let pcName = host?.name ?? "le PC"
-        ZStack {
-            Rectangle().fill(.ultraThinMaterial).environment(\.colorScheme, .dark).ignoresSafeArea()
-            Color(red: 0.02, green: 0.02, blue: 0.04).opacity(0.45).ignoresSafeArea()
-            TimelineView(.periodic(from: start, by: 0.1)) { context in
-                let elapsed = context.date.timeIntervalSince(start)
-                VStack(spacing: 18) {
-                    // The name is right under it: the cover without its logo.
-                    CoverArt(item: item, logoFree: true)
-                        .frame(width: 130, height: 195)
-                        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.white.opacity(0.16)))
-                        .shadow(color: .black.opacity(0.5), radius: 20, y: 18)
-                    VStack(spacing: 4) {
-                        Text("Lancement sur \(pcName) · 0:\(String(format: "%02d", Int(elapsed)))")
-                            .font(.system(size: 13)).foregroundStyle(Theme.textDim).monospacedDigit()
-                        Text(item.name)
-                            .font(.system(size: 24, weight: .bold)).tracking(-0.3)
-                            .multilineTextAlignment(.center)
-                    }
-                    VStack(alignment: .leading, spacing: 11) {
-                        if let closing = store.closingName {
-                            step("Fermeture de \(closing)", active: true, spin: elapsed)
-                        }
-                        if item.app == nil {
-                            step("Préparation de \(item.name) sur \(pcName)", active: store.closingName == nil && store.queueingOnPC, spin: elapsed)
-                        }
-                        step("Connexion à \(pcName)\(host?.activeAddress.map { " (\($0))" } ?? "")",
-                             active: store.closingName == nil && !store.queueingOnPC, spin: elapsed)
-                        step("Démarrage de \(item.name)", active: false, spin: elapsed)
-                        step("En attente de la fenêtre du jeu", active: false, spin: elapsed)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 6)
-                    IndeterminateBar(phase: elapsed)
-                    Button { launcher?.cancelLaunch() } label: {
-                        Text("Annuler")
-                            .font(.system(size: 15, weight: .semibold))
-                            .frame(maxWidth: .infinity, minHeight: 48)
-                            .glass(Capsule(), tint: 0.14, border: 0.26)
-                    }
-                    .buttonStyle(.plain)
-                }
-                .foregroundStyle(Theme.text)
-                .padding(.top, 26).padding(.horizontal, 22).padding(.bottom, 22)
-                .glass(RoundedRectangle(cornerRadius: 34, style: .continuous), tint: 0.10, border: 0.26)
-                .shadow(color: .black.opacity(0.55), radius: 45, y: 40)
-                .frame(maxWidth: 420)
-                .padding(.horizontal, 20)
-            }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Lancement de \(item.name)")
-        .onReceive(Gamepad.shared.events) { button in
-            // Next turn: screens skip pad events while this is up, and
-            // closing it now would let them handle this B as well.
-            if button == .b { DispatchQueue.main.async { launcher?.cancelLaunch() } }
-        }
-    }
-
-    private func step(_ title: String, active: Bool, spin: Double) -> some View {
-        HStack(spacing: 10) {
-            if active {
-                ZStack {
-                    Circle().stroke(Color.white.opacity(0.25), lineWidth: 2.4)
-                    Circle().trim(from: 0, to: 0.25).stroke(Color.white, style: StrokeStyle(lineWidth: 2.4, lineCap: .round))
-                        .rotationEffect(.degrees(spin * 300))
-                }
-                .frame(width: 16, height: 16)
-            } else {
-                Circle().stroke(Color.white.opacity(0.3), lineWidth: 2).frame(width: 16, height: 16)
-            }
-            Text(title).font(.system(size: 14)).lineLimit(1)
-                .foregroundStyle(active ? Theme.text : Theme.text.opacity(0.5))
         }
     }
 }

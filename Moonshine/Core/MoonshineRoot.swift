@@ -32,6 +32,17 @@ import SwiftUI
         navigation.overrideUserInterfaceStyle = .dark
         launcher.navigation = navigation
 
+        // The launch screen, above the menus and the stream view.
+        let curtain = LaunchCurtain()
+        launcher.curtain = curtain
+        curtain.install(LaunchScreen()
+                            .environmentObject(store)
+                            .environmentObject(artwork)
+                            .environmentObject(companion)
+                            .environmentObject(curtain)
+                            .environment(\.launcher, launcher),
+                        in: navigation.view, following: store)
+
         #if DEBUG
         let arguments = ProcessInfo.processInfo.arguments
         if arguments.contains("-MoonshineLandscape") {

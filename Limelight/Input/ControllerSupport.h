@@ -21,6 +21,9 @@
 
 @interface ControllerSupport : NSObject
 
+// Moonshine: while YES, controller and mouse input is not sent to the PC.
+@property (atomic) BOOL inputSuppressed;
+
 -(id) initWithConfig:(StreamConfiguration*)streamConfig delegate:(id<ControllerSupportDelegate>)delegate;
 -(void) connectionEstablished;
 

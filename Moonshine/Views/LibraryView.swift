@@ -174,6 +174,15 @@ struct LibraryView: View {
             if args.contains("-MoonshineLaunch") {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 3) { store.launching = heroGame }
             }
+            // -MoonshinePlay: really launches the hero's game (or, with
+            // `desktop`, the Desktop button), to review the launch screen
+            // and the stream's reveal live.
+            if let i = args.firstIndex(of: "-MoonshinePlay") {
+                let desktop = i + 1 < args.count && args[i + 1] == "desktop"
+                DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
+                    if desktop { launcher?.launchMode(.desktop) } else if let game = heroGame { launcher?.launch(game) }
+                }
+            }
             if let i = args.firstIndex(of: "-MoonshinePick"), i + 1 < args.count, let n = Int(args[i + 1]) {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
                     if shelf.indices.contains(n) { focus = .installed(n) }

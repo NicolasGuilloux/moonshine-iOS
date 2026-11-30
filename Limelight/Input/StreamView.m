@@ -548,6 +548,12 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
 }
 
 - (void)pressesBegan:(NSSet<UIPress *> *)presses withEvent:(UIPressesEvent *)event {
+    if (self.inputSuppressed) {
+        // Moonshine's launch screen covers the stream: keys stay local.
+        [super pressesBegan:presses withEvent:event];
+        return;
+    }
+    
     BOOL handled = NO;
     
     if (@available(iOS 13.4, tvOS 13.4, *)) {
@@ -567,6 +573,12 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
 }
 
 - (void)pressesEnded:(NSSet<UIPress *> *)presses withEvent:(UIPressesEvent *)event {
+    if (self.inputSuppressed) {
+        // Moonshine's launch screen covers the stream: keys stay local.
+        [super pressesEnded:presses withEvent:event];
+        return;
+    }
+    
     BOOL handled = NO;
     
     if (@available(iOS 13.4, tvOS 13.4, *)) {

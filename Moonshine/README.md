@@ -39,6 +39,35 @@ art and the stream view.
 The bitrate is fixed when a stream starts (moonlight-common-c has no way
 to change it during a stream).
 
+## Launch screen
+
+From the tap on Play, a full-screen launch screen (the game's art
+blurred, its cover, logo, the steps and Annuler / B) covers everything,
+in portrait or landscape and through the rotation to landscape. The stream
+view starts underneath right away: it connects and decodes there, and the
+launch screen fades out (0.3 s) only when the game is ready, so the PC's
+desktop or a launcher is not seen first. Until then the stream gets no
+input (controller, mouse, keyboard, touches): the controller drives the
+launch screen, and Annuler disconnects, as the edge swipe does (the game
+keeps running on the PC).
+
+When the stream is shown (`StreamReveal`; every delay is in
+`StreamReveal.Timing`):
+
+- Sunshine apps, Sunlight's Desktop shortcut and a game already running:
+  0.3 s after the first frame.
+- A Sunlight game, with a Sunlight that lists `game_ready`: on
+  `game.ready` (any reason), or a session from `GET /v1/sessions` with
+  `ready` (polled every 2 s); at most 50 s after the first frame.
+- With an older Sunlight: 18 s after `game.started` (or after the first
+  frame, if it came first), at most 25 s after the first frame. Sunlight
+  reports the game's process, not its window: live, an emulator was full
+  screen ~17 s after its `game.started`.
+- A game that stops before it is ready shows the stream at once.
+
+The events stay open while the launch screen is up, and close when the
+stream is shown.
+
 ## Sunlight
 
 [Sunlight](https://github.com/NicolasGuilloux/sunlight) runs next to
@@ -159,6 +188,9 @@ the real PCs, to review it with real games. With real games,
 `-MoonshineRoute game:steam/736260` opens that game's page and
 `-MoonshineHero steam/736260` puts it in Home's hero (with
 `-MoonshineLaunch`: its launch screen, nothing is launched).
+`-MoonshinePlay` really launches the hero's game (`-MoonshinePlay desktop`:
+the Desktop button) to review the launch screen live; the console shows
+its timeline (`Moonshine launch: …`).
 
 With `-MoonshineDemo`, `-MoonshineSunlight` adds a paired Sunlight with
 games in every state. `-MoonshineSunlightLive` uses a real Sunlight

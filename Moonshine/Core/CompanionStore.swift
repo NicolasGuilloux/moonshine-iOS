@@ -43,7 +43,16 @@ enum CompanionStatus: Equatable {
     case unreachable(String)
 }
 
+/// A game's session moved on (events), for the launch screen.
+enum SunlightSessionSignal: Equatable {
+    case started(SunlightGameKey)
+    case ready(SunlightGameKey, reason: String?)
+    case stopped(SunlightGameKey)
+}
+
 final class CompanionStore: ObservableObject {
+    /// game.started, game.ready and game.stopped as they come.
+    let sessionSignals = PassthroughSubject<SunlightSessionSignal, Never>()
     static let defaultSunshineApp = "Sunlight"
 
     @Published private(set) var records: [String: CompanionRecord] = [:]   // by Sunshine host uuid
@@ -172,11 +181,16 @@ final class CompanionStore: ObservableObject {
         browser.stop()
     }
 
+    /// The events stay open while the launch screen covers the stream: it
+    /// waits for the game's signals. `streamRevealed()` closes them.
     func streamWillStart() {
-        // The stream needs the network; events resume when it ends.
+        browser.stop()
+    }
+
+    /// The stream is shown: it needs the network; events resume when it ends.
+    func streamRevealed() {
         stream?.stop()
         stream = nil
-        browser.stop()
     }
 
     func streamDidEnd() {
@@ -717,6 +731,20 @@ final class CompanionStore: ObservableObject {
             sessions.removeAll { $0.id == session.id }
             if type != "game.stopped", session.isLive { sessions.append(session) }
             patch(session.key) { $0.running = type != "game.stopped" && type != "game.stopping" }
+            switch type {
+            case "game.started": sessionSignals.send(.started(session.key))
+            case "game.stopped": sessionSignals.send(.stopped(session.key))
+            default: break
+            }
+        case .gameReady(let ready):
+            if let i = sessions.lastIndex(where: { session in
+                if let id = ready.sessionID { return session.id == id }
+                return session.key == ready.key && session.isLive
+            }) {
+                sessions[i].ready = true
+                sessions[i].readyReason = ready.reason
+            }
+            sessionSignals.send(.ready(ready.key, reason: ready.reason))
         case .activityUpdated(let update):
             patch(update.key) { game in
                 game.activity = update.activity
@@ -938,6 +966,15 @@ final class CompanionStore: ObservableObject {
     /// The live session of a game started through Sunlight.
     func session(for key: SunlightGameKey) -> SunlightSession? {
         sessions.last { $0.key == key && $0.isLive }
+    }
+
+    /// GET /v1/sessions: the live session of a game, fresh (the launch
+    /// screen's backstop for game.started and game.ready).
+    @MainActor
+    func fetchSession(for key: SunlightGameKey) async -> SunlightSession? {
+        guard let client, let list = try? await client.sessions().sessions, self.client === client else { return nil }
+        sessions = list
+        return session(for: key)
     }
 
     /// The game a running "Sunlight" stream shows.

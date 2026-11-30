@@ -21,6 +21,15 @@
 #endif
 @property (nonatomic) StreamConfiguration* streamConfig;
 
+// Moonshine: called on the main thread once the connection is up, and once
+// at the first decoded frame (the launch screen waits on them).
+@property (nonatomic, copy) void (^connectionStartedHandler)(void);
+@property (nonatomic, copy) void (^firstFrameHandler)(void);
+// Moonshine: while YES, controller, mouse and keyboard input stays on the
+// device (the launch screen covers the stream).
+@property (nonatomic) BOOL inputSuppressed;
+
 -(void)updatePreferredDisplayMode:(BOOL)streamActive;
+-(void)returnToMainFrame;
 
 @end
