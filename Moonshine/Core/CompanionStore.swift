@@ -47,7 +47,8 @@ enum CompanionStatus: Equatable {
 enum SunlightSessionSignal: Equatable {
     case started(SunlightGameKey)
     case ready(SunlightGameKey, reason: String?, detection: SunlightReadyDetection?)
-    case stopped(SunlightGameKey)
+    /// The ended session: why it ended (end_reason, error_code, error).
+    case stopped(SunlightSession)
 }
 
 final class CompanionStore: ObservableObject {
@@ -765,7 +766,7 @@ final class CompanionStore: ObservableObject {
             patch(session.key) { $0.running = type != "game.stopped" && type != "game.stopping" }
             switch type {
             case "game.started": sessionSignals.send(.started(session.key))
-            case "game.stopped": sessionSignals.send(.stopped(session.key))
+            case "game.stopped": sessionSignals.send(.stopped(session))
             default: break
             }
         case .gameReady(let ready):
@@ -1012,10 +1013,12 @@ final class CompanionStore: ObservableObject {
     /// GET /v1/sessions: the live session of a game, fresh (the launch
     /// screen's backstop for game.started and game.ready).
     @MainActor
-    func fetchSession(for key: SunlightGameKey) async -> SunlightSession? {
-        guard let client, let list = try? await client.sessions().sessions, self.client === client else { return nil }
+    /// GET /v1/sessions, nil when it fails (an ended session is no longer
+    /// listed: the launch screen tells "gone" from "no answer").
+    func fetchSessions() async -> [SunlightSession]? {
+        guard let client, let list = try? await client.sessions().sessions ?? [], self.client === client else { return nil }
         sessions = list
-        return session(for: key)
+        return list
     }
 
     /// The game a running "Sunlight" stream shows.

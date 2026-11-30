@@ -68,6 +68,10 @@ enum MoonshineIssue: Equatable {
     case sunlightUnauthorized
     /// The stream's connection failed at a stage (RTSP, control, video...).
     case streamFailed(stage: String, code: Int)
+    /// The game ended on the PC while its launch screen was up
+    /// (game.stopped, or its session gone): `code` is Sunlight's
+    /// `error_code`, when there is one.
+    case gameEnded(LaunchStop.Kind, code: String?)
     case other(String?)
 }
 
@@ -273,6 +277,10 @@ enum MoonshineErrors {
         case .streamFailed(let stage, let code):
             title = "La connexion au stream a échoué"
             message = "L'étape « \(stage) » a échoué (erreur \(code)). Vérifie le réseau et le pare-feu de \(pc), puis réessaie."
+        case .gameEnded:
+            // Built by alert(_ stop:game:host:), which knows the game.
+            title = "Le jeu n'a pas démarré"
+            message = sunlightText ?? "Réessaie dans un instant."
         case .other(let text):
             title = "Une erreur est survenue"
             message = text ?? "Réessaie dans un instant."
@@ -303,6 +311,74 @@ enum MoonshineErrors {
         var details = failure.reply.map { Self.details(request: failure.request, reply: $0) } ?? "Requête : \(failure.request)"
         if let message = cleaned(failure.message) { details += "\nMoonlight : \(message)" }
         return alert(issue(failure), action: action, host: host, details: details)
+    }
+
+    // MARK: Games that end during their launch
+
+    /// Sunlight's `error_code` values for a failed launch.
+    enum LaunchCode {
+        static let steamNotResponding = "steam_not_responding"
+        static let steamLoggedOff = "steam_logged_off"
+        static let startTimeout = "start_timeout"
+    }
+
+    /// The error code of `stop`; for an older Sunlight without codes, the
+    /// start timeout recognized from its English error.
+    static func launchCode(_ stop: LaunchStop) -> String? {
+        if let code = stop.errorCode { return code }
+        if stop.kind == .failed, let error = stop.error?.lowercased(),
+           error.contains("did not start in time") || error.contains("start timeout") {
+            return LaunchCode.startTimeout
+        }
+        return nil
+    }
+
+    /// The popup when `game` ends on the PC before it is shown: the launch
+    /// screen leaves and says why, with Sunlight's own (localized) words
+    /// when it gave a known `error_code`.
+    static func alert(_ stop: LaunchStop, game: String, host: String?) -> MoonshineAlert {
+        let pc = host ?? "le PC"
+        let code = launchCode(stop)
+        let title: String
+        let message: String
+        switch stop.kind {
+        case .failed:
+            title = "Le jeu n'a pas démarré"
+            if stop.errorCode != nil, let error = stop.error {
+                message = error
+            } else {
+                switch code {
+                case LaunchCode.steamNotResponding:
+                    message = "Steam n'a pas lancé le jeu : le client Steam ne répond plus aux commandes. Redémarre Steam sur \(pc), puis réessaie."
+                case LaunchCode.steamLoggedOff:
+                    message = "Steam n'a pas lancé le jeu : le client Steam est déconnecté de son compte. Redémarre Steam sur \(pc) (ou reconnecte-toi), puis réessaie."
+                case LaunchCode.startTimeout:
+                    message = "\(game) n'a pas démarré à temps sur \(pc)."
+                default:
+                    message = "Sunlight n'a pas pu lancer \(game) sur \(pc). Réessaie ; si ça recommence, redémarre Steam ou le PC."
+                }
+            }
+        case .exited:
+            title = "Le jeu s'est fermé"
+            let exit = stop.exitCode.flatMap { $0 != 0 ? " (code de sortie \($0))" : nil } ?? ""
+            message = "\(game) s'est fermé sur \(pc) avant d'apparaître à l'écran\(exit). Réessaie ; s'il se ferme encore, lance-le une fois sur le PC pour voir ce qu'il affiche."
+        case .stopped:
+            title = "Le lancement a été interrompu"
+            message = stop.endReason == "superseded"
+                ? "Un autre jeu a été lancé sur \(pc) pendant le lancement de \(game)."
+                : "Sunlight a arrêté \(game) sur \(pc) avant qu'il apparaisse à l'écran."
+        case .vanished:
+            title = "Le jeu ne tourne plus"
+            message = "\(game) s'est arrêté sur \(pc) pendant son lancement, sans que Sunlight dise pourquoi. Réessaie."
+        }
+        var lines = [stop.kind == .vanished ? "Source : GET /v1/sessions (session disparue)" : "Événement : game.stopped"]
+        if let id = stop.sessionID { lines.append("Session : \(id)") }
+        if let reason = stop.endReason { lines.append("end_reason : \(reason)") }
+        if let code = stop.errorCode { lines.append("error_code : \(code)") }
+        if let exit = stop.exitCode, exit != 0 { lines.append("exit_code : \(exit)") }
+        if let error = stop.error { lines.append("Erreur : \(error)") }
+        return MoonshineAlert(issue: .gameEnded(stop.kind, code: code), title: title, message: message,
+                              action: "Lancement de \(game)", host: host, details: lines.joined(separator: "\n"), canRetry: true)
     }
 
     /// The technical lines under "Détails".

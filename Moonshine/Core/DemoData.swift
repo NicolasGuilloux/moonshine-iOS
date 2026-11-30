@@ -160,7 +160,8 @@ enum DemoData {
     /// -MoonshineSunshine unhealthy|ok|busy (with -MoonshineSunlight): what
     /// Sunlight says of Sunshine ("sunshine_restart"), restarts answered
     /// locally. -MoonshineError empty|html|status|timeout|cert|notpaired|
-    /// sunlight|stage|banner: the popup (or banner) for that failure;
+    /// sunlight|stage|banner|steam|timeoutgame|exited: the popup (or banner)
+    /// for that failure (the last three: a game.stopped during a launch);
     /// -MoonshineRestartStep confirm|restarting|done drives the restart.
     static func showErrors(from arguments: [String], store: HostStore, companion: CompanionStore) {
         func value(_ flag: String) -> String? {
@@ -211,6 +212,17 @@ enum DemoData {
         case "sunlight":
             let error = SunlightError.http(status: 503, code: "provider_unavailable", message: "Steam ne répond pas sur le PC.")
             alert = companion.alert(for: error, action: "Lancement de Celeste", request: "POST /v1/games/steam/504230/launch")
+        case "steam", "exited", "timeoutgame":
+            // game.stopped as Sunlight cfd97cc sends it (Silksong, Mewenn).
+            let payloads = [
+                "steam": #"{"id":"a1b2c3","provider":"steam","game_id":"1030300","name":"Hollow Knight: Silksong","state":"stopping","started_at":"2026-11-30T16:20:02Z","ended_at":"2026-11-30T16:20:27Z","end_reason":"failed","error":"Steam n'a pas lancé le jeu : le client Steam ne répond plus aux commandes. Redémarrez Steam sur le PC, puis réessayez.","error_code":"steam_not_responding","ready":false}"#,
+                "timeoutgame": #"{"id":"a1b2c4","provider":"steam","game_id":"1030300","name":"Hollow Knight: Silksong","state":"starting","started_at":"2026-11-30T16:20:02Z","ended_at":"2026-11-30T16:23:02Z","end_reason":"failed","error":"the game did not start in time","ready":false}"#,
+                "exited": #"{"id":"a1b2c5","provider":"steam","game_id":"1030300","name":"Hollow Knight: Silksong","state":"running","started_at":"2026-11-30T16:20:02Z","ended_at":"2026-11-30T16:20:40Z","end_reason":"exited","exit_code":3,"ready":false}"#,
+            ]
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            let session = try! decoder.decode(SunlightSession.self, from: Data(payloads[kind]!.utf8))
+            alert = MoonshineErrors.alert(LaunchStop(session: session)!, game: session.name ?? name, host: pc)
         case "stage":
             alert = MoonshineErrors.alert(StreamFailure(step: .connection(stage: "RTSP handshake", code: 60),
                                                         message: "RTSP handshake failed with error 60"), game: name, host: pc)

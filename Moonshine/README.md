@@ -228,6 +228,16 @@ Sunlight's error payloads, and a stream that fails to connect.
   controller: up/down, A, B for OK, Y for the details. A failed launch or
   resume leaves the launch screen first; Moonlight's own alert is no
   longer shown under it.
+- **A game that ends during its launch.** When Sunlight ends the session
+  before the game is shown (`game.stopped`: `end_reason` `failed`, with
+  `error_code` `steam_not_responding`, `steam_logged_off` or
+  `start_timeout` and a localized `error`; or the game `exited`), the
+  launch screen leaves at once and the popup says why ("Le jeu n'a pas
+  démarré" with Sunlight's words, `error_code` in Détails, Réessayer).
+  Polls of GET /v1/sessions back it up: a session gone for 5 s without
+  the event ends the launch too, and a `game.stopped` up to 8 s after
+  Sunshine closed the stream still opens the popup. Demo:
+  `-MoonshineError steam|timeoutgame|exited`.
 - **Background refreshes** (discovery, applist) do not open a popup: the
   host shows the problem in its status line and in a banner on Accueil,
   which goes away once a refresh works again.

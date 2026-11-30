@@ -460,7 +460,14 @@ struct SunlightSession: Codable, Equatable {
     var state: String?
     var startedAt: Date?
     var endedAt: Date?
+    /// exited, stopped, failed (superseded: another launch replaced it).
     var endReason: String?
+    /// Why a failed game failed (`end_reason` failed): `error_code`, one of
+    /// steam_not_responding, steam_logged_off, start_timeout (or none), and
+    /// `error`, in the client's language when the code is known.
+    var error: String? = nil
+    var errorCode: String? = nil
+    var exitCode: Int? = nil
     /// The game shows its window ("game_ready" servers): `readyReason` is
     /// fullscreen, window, timeout or immediate.
     var ready: Bool? = nil
@@ -475,6 +482,9 @@ struct SunlightSession: Codable, Equatable {
         case startedAt = "started_at"
         case endedAt = "ended_at"
         case endReason = "end_reason"
+        case error
+        case errorCode = "error_code"
+        case exitCode = "exit_code"
         case readyAt = "ready_at"
         case readyReason = "ready_reason"
     }

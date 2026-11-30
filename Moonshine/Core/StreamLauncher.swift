@@ -65,6 +65,11 @@ final class StreamLauncher {
     private var lastSessionPoll = Date.distantPast
     private var pollingSession = false
     private var revealStart = Date()
+    /// The launch the launch screen waits on: what Réessayer launches again.
+    private var revealLaunch: (item: GameItem, bitrateKbps: Int?, host: String?)?
+    /// After the stream ended under the launch screen: a game.stopped that
+    /// comes a moment later still says why (StreamReveal.Timing.lateStop).
+    private var lateStopWatch: AnyCancellable?
 
     /// The reveal's timeline in the console (debug builds).
     private func trace(_ step: String) {
@@ -198,6 +203,7 @@ final class StreamLauncher {
     }
 
     private func begin(_ item: GameItem, bitrateKbps: Int?, resume: Bool = false) {
+        lateStopWatch = nil
         store.launching = item
         let work = DispatchWorkItem { [weak self] in
             self?.pending = nil
@@ -286,6 +292,7 @@ final class StreamLauncher {
         store.streamWillStart()
         companion.streamWillStart()
         let token = generation
+        revealLaunch = (item, bitrateKbps, host.name)
         watchReveal(item, controller: controller, resume: resume, token: token)
         MSStreamConfigFactory.observeFailure(controller) { [weak self] failure in
             self?.streamFailed(item, StreamFailure(objc: failure), host: host, bitrateKbps: bitrateKbps, token: token)
@@ -324,7 +331,24 @@ final class StreamLauncher {
         trace("failed: \(failure.step) \(failure.reason)")
         generation += 1
         stopRevealWatch()
-        let alert = MoonshineErrors.alert(failure, game: item.name, host: host.name)
+        leaveLaunch(MoonshineErrors.alert(failure, game: item.name, host: host.name), item: item, bitrateKbps: bitrateKbps)
+    }
+
+    /// The game ended on the PC before it was shown (game.stopped, or its
+    /// session gone): Steam never took the launch, the game crashed or
+    /// timed out. The launch screen leaves and the popup says why, instead
+    /// of waiting for a game that will not come.
+    private func launchStopped(_ stop: LaunchStop) {
+        guard let launch = revealLaunch else { return }
+        trace("game ended before it was shown: \(stop.kind) \(stop.errorCode ?? stop.endReason ?? "")")
+        generation += 1
+        stopRevealWatch()
+        leaveLaunch(MoonshineErrors.alert(stop, game: launch.item.name, host: launch.host),
+                    item: launch.item, bitrateKbps: launch.bitrateKbps)
+    }
+
+    /// Ends the stream under the launch screen, then shows `alert`.
+    private func leaveLaunch(_ alert: MoonshineAlert, item: GameItem, bitrateKbps: Int?) {
         if let controller = streamController, controller.parent != nil {
             let end = { MSStreamConfigFactory.endStream(controller) }
             // Popping during the push animation would be lost.
@@ -343,6 +367,12 @@ final class StreamLauncher {
 
     /// Back to the menus: the stream ended, failed, or was cancelled.
     private func streamEnded() {
+        // Sunshine closes the stream once Sunlight's launch command exits,
+        // which can come before game.stopped: still waiting for the game,
+        // listen a moment for why it ended.
+        if let reveal, reveal.waitsForGame, reveal.stop == nil, let launch = revealLaunch, let key = launch.item.key {
+            watchLateStop(key, launch: launch)
+        }
         stopRevealWatch()
         streamController = nil
         navigation?.landscapeOnly = false
@@ -398,7 +428,7 @@ final class StreamLauncher {
                     case .started(let k) where k == key: self.reveal?.gameStarted(at: now)
                     case .ready(let k, let reason, let detection) where k == key:
                         self.reveal?.gameReady(at: now, reason: reason, detection: detection)
-                    case .stopped(let k) where k == key: self.reveal?.gameStopped(at: now)
+                    case .stopped(let session) where session.key == key: self.reveal?.gameEnded(session, at: now)
                     default: return
                     }
                     self.trace("\(signal)")
@@ -421,9 +451,11 @@ final class StreamLauncher {
         lastSessionPoll = Date()
         Task { @MainActor [weak self] in
             guard let self else { return }
-            let session = await self.companion.fetchSession(for: key)
+            let list = await self.companion.fetchSessions()
             self.pollingSession = false
-            guard self.generation == token, self.reveal != nil, let session else { return }
+            guard self.generation == token, self.reveal != nil else { return }
+            self.reveal?.polled(list, key: key, at: Date())
+            guard let session = list?.last(where: { $0.key == key && $0.isLive }) else { self.checkReveal(); return }
             if session.ready == true {
                 if self.reveal?.readyAt == nil { self.trace("polled: ready (\(session.readyReason ?? "?"))") }
                 self.reveal?.gameReady(at: Date(), reason: session.readyReason, detection: session.detection)
@@ -437,6 +469,7 @@ final class StreamLauncher {
 
     private func checkReveal() {
         guard let reveal, let curtain else { return }
+        if let stop = reveal.stop { launchStopped(stop); return }
         let now = Date()
         if curtain.phase != reveal.phase { curtain.phase = reveal.phase }
         let offer = reveal.offer(at: now)
@@ -472,5 +505,29 @@ final class StreamLauncher {
         revealTimer = nil
         revealSignals = nil
         reveal = nil
+    }
+
+    /// The stream ended before the game was shown: a game.stopped for it
+    /// within `lateStop` seconds opens the popup (the menus are back).
+    private func watchLateStop(_ key: SunlightGameKey, launch: (item: GameItem, bitrateKbps: Int?, host: String?)) {
+        let until = Date().addingTimeInterval(StreamReveal.Timing.lateStop)
+        let token = generation
+        lateStopWatch = companion.sessionSignals
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] signal in
+                guard let self, Date() < until else { self?.lateStopWatch = nil; return }
+                guard self.generation == token, self.store.launching == nil,
+                      case .stopped(let session) = signal, session.key == key, let stop = LaunchStop(session: session),
+                      // Not "stopped": the stream's end (the user leaving) may be why.
+                      stop.kind == .failed || stop.kind == .exited else { return }
+                self.lateStopWatch = nil
+                self.trace("game ended after the stream: \(stop.kind)")
+                self.store.present(MoonshineErrors.alert(stop, game: launch.item.name, host: launch.host), hostID: launch.item.hostID,
+                                   retry: { [weak self] in self?.launch(launch.item, bitrateKbps: launch.bitrateKbps) },
+                                   relaunch: launch.item)
+            }
+        DispatchQueue.main.asyncAfter(deadline: .now() + StreamReveal.Timing.lateStop) { [weak self] in
+            if self?.generation == token { self?.lateStopWatch = nil }
+        }
     }
 }

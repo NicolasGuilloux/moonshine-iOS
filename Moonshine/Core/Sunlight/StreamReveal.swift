@@ -30,6 +30,13 @@ struct StreamReveal: Equatable {
         static let pollInterval: TimeInterval = 2
         /// The launch screen's fade out.
         static let fadeOut: TimeInterval = 0.3
+        /// A polled session gone from GET /v1/sessions: how long game.stopped
+        /// (and its reason) may take before the launch counts as ended.
+        static let vanishGrace: TimeInterval = 5
+        /// After the stream ends under the launch screen (Sunshine closes it
+        /// once Sunlight's launch command exits): how long a late
+        /// game.stopped still opens the popup.
+        static let lateStop: TimeInterval = 8
     }
 
     enum Mode: Equatable {
@@ -73,6 +80,10 @@ struct StreamReveal: Equatable {
     private(set) var readyReason: String?
     private(set) var detection: SunlightReadyDetection?
     private(set) var gameStoppedAt: Date?
+    /// The game ended before it was shown: the launch failed.
+    private(set) var stop: LaunchStop?
+    private(set) var seenSessionID: String?
+    private(set) var missingSince: Date?
 
     init(mode: Mode) { self.mode = mode }
 
@@ -108,6 +119,39 @@ struct StreamReveal: Equatable {
         self.detection = detection
     }
     mutating func gameStopped(at date: Date) { if gameStoppedAt == nil { gameStoppedAt = date } }
+
+    /// game.stopped for the game: before it is shown, the launch is over
+    /// (Steam never took it, it crashed, Sunlight gave up). The launch
+    /// screen leaves and says why: `stop`.
+    mutating func gameEnded(_ session: SunlightSession, at date: Date) {
+        gameStopped(at: date)
+        if stop == nil { stop = LaunchStop(session: session) }
+    }
+
+    /// A poll of GET /v1/sessions (`list` nil: it failed). Ended sessions
+    /// leave the list, so a session seen then gone ended: game.stopped,
+    /// which says why, gets `Timing.vanishGrace` to come first.
+    mutating func polled(_ list: [SunlightSession]?, key: SunlightGameKey, at date: Date) {
+        guard let list, stop == nil else { return }
+        if let session = list.last(where: { $0.key == key && (seenSessionID == nil || $0.id == seenSessionID) }) {
+            seenSessionID = session.id
+            missingSince = nil
+            if !session.isLive { gameEnded(session, at: date) }
+            return
+        }
+        guard let seen = seenSessionID else { return }
+        let since = missingSince ?? date
+        missingSince = since
+        if date.timeIntervalSince(since) >= Timing.vanishGrace {
+            gameStopped(at: date)
+            stop = LaunchStop(kind: .vanished, sessionID: seen)
+        }
+    }
+
+    /// The session followed (game.started, or seen in a poll).
+    mutating func follow(_ session: SunlightSession) {
+        if seenSessionID == nil { seenSessionID = session.id }
+    }
 
     /// Whether Sunlight's signals matter.
     var waitsForGame: Bool { mode != .firstFrame }
@@ -163,5 +207,49 @@ struct StreamReveal: Equatable {
         case .gameReady, .manual:
             return gameStartedAt == nil ? .starting : .finishing
         }
+    }
+}
+
+/// A Sunlight game that ended while its launch screen was up, and why.
+struct LaunchStop: Equatable {
+    enum Kind: Equatable {
+        /// `end_reason` failed: Steam did not take the launch
+        /// (steam_not_responding, steam_logged_off), the game never started
+        /// (start_timeout), or another error.
+        case failed
+        /// The game exited by itself before it was shown.
+        case exited
+        /// Sunlight stopped it (`stopped`, `superseded`, or a reason this
+        /// client does not know).
+        case stopped
+        /// Gone from GET /v1/sessions without a game.stopped.
+        case vanished
+    }
+
+    var kind: Kind
+    var endReason: String? = nil
+    var error: String? = nil
+    var errorCode: String? = nil
+    var exitCode: Int? = nil
+    var sessionID: String? = nil
+
+    /// The end of `session`; nil while it is live.
+    init?(session: SunlightSession) {
+        guard !session.isLive || session.endReason != nil else { return nil }
+        switch session.endReason {
+        case "failed": kind = .failed
+        case "exited": kind = .exited
+        default: kind = .stopped
+        }
+        endReason = session.endReason
+        error = session.error.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+        errorCode = session.errorCode.flatMap { $0.isEmpty ? nil : $0 }
+        exitCode = session.exitCode
+        sessionID = session.id
+    }
+
+    init(kind: Kind, sessionID: String? = nil) {
+        self.kind = kind
+        self.sessionID = sessionID
     }
 }
