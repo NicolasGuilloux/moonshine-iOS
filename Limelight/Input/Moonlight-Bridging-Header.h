@@ -21,3 +21,5 @@
 #import "WakeOnLanManager.h"
 #import "StreamConfiguration.h"
 #import "MSStreamConfigFactory.h"
+// moonlight-common-c: the input to the PC (the QA harness taps and types in the stream).
+#include "Limelight.h"

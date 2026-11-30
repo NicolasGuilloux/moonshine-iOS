@@ -13,7 +13,10 @@
 //  back: the edge swipe back; landscape, portrait: rotates; dump: the
 //  state in the console (screen, launch, popup, sessions, downloads, the
 //  PC's running app, games); stopall: stops every Sunlight session (the
-//  fallback that leaves the PC clean). Read the console with
+//  fallback that leaves the PC clean); stream.tap: a tap in the stream at
+//  the place written as "x y" (0...1 of the picture) in Documents/qa-tap.txt
+//  (as a touch does: the mouse there, then a click); stream.enter,
+//  stream.tab: those keys in the stream. Read the console with
 //  `xcrun simctl spawn booted log stream --predicate 'eventMessage CONTAINS "Moonshine QA"'`.
 //
 
@@ -45,7 +48,7 @@ final class QAHarness {
         current = harness
         Gamepad.shared.simulateConnected()
         var commands = pad.keys.map { "pad." + $0 }
-        commands += ["back", "landscape", "portrait", "dump", "stopall"]
+        commands += ["back", "landscape", "portrait", "dump", "stopall", "stream.tap", "stream.enter", "stream.tab"]
         for command in commands {
             harness.observe("moonshine.qa." + command) { harness.run(command) }
         }
@@ -88,6 +91,9 @@ final class QAHarness {
                 .iOS(interfaceOrientations: command == "landscape" ? .landscapeRight : .portrait))
         case "dump": dump()
         case "stopall": stopAll()
+        case "stream.tap": streamTap()
+        case "stream.enter": streamKey(0x0D)
+        case "stream.tab": streamKey(0x09)
         default: break
         }
     }
@@ -105,6 +111,36 @@ final class QAHarness {
         for game in companion.games.sorted(by: { $0.name < $1.name }) {
             let size = game.sizeOnDisk.map { String(format: "%.0f MB", Double($0) / 1_000_000) } ?? "-"
             Self.log("game: \(game.provider)/\(game.id) \(game.name) · installed=\(game.installed ?? false) state=\(game.state.map { "\($0)" } ?? "-") running=\(game.running ?? false) size=\(size) kind=\(game.kind ?? "-")")
+        }
+    }
+
+    /// As a touch on the stream: the mouse at the place, then a click.
+    private func streamTap() {
+        guard let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first,
+              let text = try? String(contentsOf: docs.appendingPathComponent("qa-tap.txt"), encoding: .utf8) else {
+            Self.log("stream.tap: no Documents/qa-tap.txt"); return
+        }
+        let parts = text.split(whereSeparator: { $0 == " " || $0 == "\n" }).compactMap { Double($0) }
+        guard parts.count >= 2 else { Self.log("stream.tap: want \"x y\" in 0...1"); return }
+        let ref: Int16 = 4096
+        let x = Int16(min(max(parts[0], 0), 1) * Double(ref)), y = Int16(min(max(parts[1], 0), 1) * Double(ref))
+        LiSendMousePositionEvent(x, y, ref, ref)
+        // Steam's dialogs missed a click 0.1 s after the move (the hover came first).
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+            LiSendMouseButtonEvent(CChar(BUTTON_ACTION_PRESS), BUTTON_LEFT)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+                LiSendMouseButtonEvent(CChar(BUTTON_ACTION_RELEASE), BUTTON_LEFT)
+                Self.log("stream.tap at \(parts[0]) \(parts[1])")
+            }
+        }
+    }
+
+    /// A key (Windows virtual key code) pressed and released in the stream.
+    private func streamKey(_ code: Int16) {
+        LiSendKeyboardEvent(code, CChar(KEY_ACTION_DOWN), 0)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+            LiSendKeyboardEvent(code, CChar(KEY_ACTION_UP), 0)
+            Self.log("stream key \(code)")
         }
     }
 

@@ -487,7 +487,8 @@ struct LaunchScreen: View {
                 }
             }
             .frame(width: 16, height: 16)
-            Text(step.title).font(.system(size: 14)).lineLimit(1)
+            // The attention step carries Steam's question: it wraps rather than cut it off.
+            Text(step.title).font(.system(size: 14)).lineLimit(step.state == .attention ? 2 : 1)
                 .foregroundStyle(step.state == .pending ? Theme.text.opacity(0.5) : Theme.text)
         }
         .animation(.easeInOut(duration: 0.2), value: step.state)
