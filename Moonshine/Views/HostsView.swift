@@ -38,9 +38,14 @@ struct HostsView: View {
                                 .id(addIndex)
                                 .onTapGesture { router.push(.addHost) }
                         }
-                        .padding(.vertical, 6)
-                        .padding(.horizontal, 4)
+                        // Room for the focused row's glow (and its scale)
+                        // inside the scroll view, which clips…
+                        .padding(.vertical, 40)
+                        .padding(.horizontal, 48)
                     }
+                    // …while the rows stay where they were.
+                    .padding(.horizontal, -44)
+                    .padding(.vertical, -34)
                     .scrollIndicators(.hidden)
                     .onChange(of: focus) { _, i in withAnimation { proxy.scrollTo(i, anchor: .center) } }
                 }
@@ -95,7 +100,11 @@ struct HostsView: View {
             parts.append(host.pairState == .paired ? "appairé" : "non appairé")
         }
         if let address = host.activeAddress { parts.append(address) }
-        if let record = companion.records[host.uuid] { parts.append(record.paired ? "Sunlight" : "Sunlight à appairer") }
+        // Paired with a PIN (a token), or connected through Sunshine's
+        // pairing (no token: auth stays set until Sunlight refuses it).
+        if let record = companion.records[host.uuid] {
+            parts.append(record.paired || record.auth != nil ? "Sunlight" : "Sunlight à appairer")
+        }
         if let game = store.runningGame(on: host)?.name { parts.append("joue à \(game)") }
         if let issue = store.hostIssues[host.uuid] { parts.append(issue.title) }
         return parts.joined(separator: " · ")
