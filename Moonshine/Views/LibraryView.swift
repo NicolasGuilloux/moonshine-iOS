@@ -55,6 +55,10 @@ private struct OptionRow {
 }
 
 struct LibraryView: View {
+    #if DEBUG
+    /// -MoonshinePlay already launched its game in this run.
+    private static var reviewPlayDone = false
+    #endif
     @EnvironmentObject private var store: HostStore
     @EnvironmentObject private var prefs: StreamPrefs
     @EnvironmentObject private var router: Router
@@ -205,7 +209,10 @@ struct LibraryView: View {
             // -MoonshinePlay: really launches the hero's game (or, with
             // `desktop`, the Desktop button), to review the launch screen
             // and the stream's reveal live.
-            if let i = args.firstIndex(of: "-MoonshinePlay") {
+            // Once per run: the library appears again when the stream ends,
+            // and must not launch the game a second time.
+            if let i = args.firstIndex(of: "-MoonshinePlay"), !Self.reviewPlayDone {
+                Self.reviewPlayDone = true
                 let desktop = i + 1 < args.count && args[i + 1] == "desktop"
                 DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
                     if desktop { launcher?.launchMode(.desktop) } else if let game = heroGame { launcher?.launch(game) }
