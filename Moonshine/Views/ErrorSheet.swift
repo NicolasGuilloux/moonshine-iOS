@@ -20,6 +20,8 @@ struct ErrorSheet: View {
     @ObservedObject private var pad = Gamepad.shared
     @SwiftUI.State private var focus = 0
     @SwiftUI.State private var showDetails = false
+    /// Up on the first button: the card's top (its title) in view.
+    @SwiftUI.State private var showsTop = 0
 
     private enum Choice: Hashable {
         case retry, restart, confirmRestart, cancelRestart, relaunch, details, ok
@@ -67,15 +69,24 @@ struct ErrorSheet: View {
             ZStack {
                 Color.black.opacity(0.6).ignoresSafeArea()
                     .onTapGesture { if !flow.isBusy { close() } }
-                ScrollView {
-                    card
-                        .frame(maxWidth: 460)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 24)
-                        .frame(minHeight: geo.size.height)
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        card
+                            .frame(maxWidth: 460)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 24)
+                            .frame(minHeight: geo.size.height)
+                    }
+                    .scrollIndicators(.hidden)
+                    .scrollBounceBehavior(.basedOnSize)
+                    // The card can be taller than the screen (landscape, the
+                    // details): the controller's focus scrolls into view.
+                    .onChange(of: focus) { reveal(proxy) }
+                    .onChange(of: showDetails) { reveal(proxy) }
+                    .onChange(of: showsTop) {
+                        withAnimation(.easeInOut(duration: 0.2)) { proxy.scrollTo(Self.cardTop, anchor: .top) }
+                    }
                 }
-                .scrollIndicators(.hidden)
-                .scrollBounceBehavior(.basedOnSize)
             }
             .frame(width: geo.size.width, height: geo.size.height)
         }
@@ -95,7 +106,7 @@ struct ErrorSheet: View {
 
     private var card: some View {
         VStack(alignment: .leading, spacing: 16) {
-            header
+            header.id(Self.cardTop)
             if offersRestart { restartSection }
             if showDetails, let alert { detailsBox(alert.details) }
             buttons
@@ -105,6 +116,8 @@ struct ErrorSheet: View {
         .glass(RoundedRectangle(cornerRadius: 30, style: .continuous), tint: 0.12, border: 0.26)
         .shadow(color: .black.opacity(0.55), radius: 45, y: 30)
     }
+
+    private static let cardTop = "cardTop"
 
     private var header: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -185,8 +198,18 @@ struct ErrorSheet: View {
         VStack(spacing: 10) {
             ForEach(Array(choices.enumerated()), id: \.element) { index, choice in
                 button(choice, focused: pad.isConnected && focused == choice)
+                    .id(choice)
                     .onTapGesture { focus = index; activate(choice) }
             }
+        }
+    }
+
+    /// The focused button in view, scrolling no more than needed.
+    private func reveal(_ proxy: ScrollViewProxy) {
+        guard pad.isConnected, let focused else { return }
+        // After the details' layout (they open animated).
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+            withAnimation(.easeInOut(duration: 0.2)) { proxy.scrollTo(focused) }
         }
     }
 
@@ -277,7 +300,9 @@ struct ErrorSheet: View {
     private func apply(_ button: PadButton) {
         let list = choices
         switch button {
-        case .up, .left: focus = max(min(focus, list.count - 1) - 1, 0)
+        case .up, .left:
+            if focus == 0, button == .up { showsTop += 1 }
+            focus = max(min(focus, list.count - 1) - 1, 0)
         case .down, .right: focus = min(focus + 1, list.count - 1)
         case .a: if let focused { activate(focused) }
         case .b:
