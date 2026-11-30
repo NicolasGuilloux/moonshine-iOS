@@ -81,6 +81,34 @@ final class SunlightEventsTests: XCTestCase {
         XCTAssertEqual(p.gameID, "570")
     }
 
+    func testGameReady() {
+        // Session fields, as game.started, plus the reason ("game_ready").
+        let ready = #"{"id": "s1", "provider": "steam", "game_id": "570", "name": "Dota 2", "state": "running", "ready": true, "ready_at": "2026-11-28T10:00:30Z", "ready_reason": "fullscreen", "reason": "fullscreen"}"#
+        guard case .gameReady(let r) = event("game.ready", ready) else { return XCTFail() }
+        XCTAssertEqual(r, SunlightGameReady(sessionID: "s1", provider: "steam", gameID: "570", name: "Dota 2", reason: "fullscreen"))
+        XCTAssertEqual(r.key, SunlightGameKey(provider: "steam", id: "570"))
+        // Only ready_reason, or only `id` for the game.
+        guard case .gameReady(let r2) = event("game.ready", #"{"provider": "system", "id": "desktop", "ready_reason": "immediate"}"#) else { return XCTFail() }
+        XCTAssertEqual(r2.key, SunlightGameKey(provider: "system", id: "desktop"))
+        XCTAssertNil(r2.sessionID)
+        XCTAssertEqual(r2.reason, "immediate")
+        XCTAssertEqual(event("game.ready", #"{"provider": "steam"}"#), .other(type: "game.ready"))
+    }
+
+    func testSessionReadyFields() throws {
+        let json = """
+        {"sessions": [{"id": "s1", "provider": "steam", "game_id": "570", "state": "running", "ready": true, "ready_at": "2026-11-28T10:00:30Z", "ready_reason": "timeout"},
+                      {"id": "s2", "provider": "steam", "game_id": "620", "state": "starting"}]}
+        """
+        let list = try SunlightJSON.decoder().decode(SunlightSessionsResponse.self, from: Data(json.utf8)).sessions ?? []
+        XCTAssertEqual(list.first?.ready, true)
+        XCTAssertEqual(list.first?.readyReason, "timeout")
+        XCTAssertNotNil(list.first?.readyAt)
+        // Older servers: no ready fields.
+        XCTAssertNil(list.last?.ready)
+        XCTAssertNil(list.last?.readyReason)
+    }
+
     func testUnknownAndBrokenEvents() {
         XCTAssertEqual(event("pairing.requested", #"{"id": "p", "name": "iPad", "expires_at": "2026-11-28T10:05:00Z"}"#), .other(type: "pairing.requested"))
         XCTAssertEqual(event("something.new", "{}"), .other(type: "something.new"))

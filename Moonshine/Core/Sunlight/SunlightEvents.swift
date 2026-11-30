@@ -124,6 +124,51 @@ struct SunlightActivityUpdate: Codable, Equatable {
     var key: SunlightGameKey { SunlightGameKey(provider: provider, id: id) }
 }
 
+/// `game.ready`: the session's fields (as `game.started`) and why it
+/// counts as ready: fullscreen, window, timeout, immediate (shortcuts).
+struct SunlightGameReady: Decodable, Equatable {
+    var sessionID: String?
+    var provider: String
+    var gameID: String
+    var name: String?
+    var reason: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id, provider, name, reason
+        case gameID = "game_id"
+        case readyReason = "ready_reason"
+    }
+
+    init(sessionID: String? = nil, provider: String, gameID: String, name: String? = nil, reason: String? = nil) {
+        self.sessionID = sessionID
+        self.provider = provider
+        self.gameID = gameID
+        self.name = name
+        self.reason = reason
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        provider = try c.decode(String.self, forKey: .provider)
+        let id = try c.decodeIfPresent(String.self, forKey: .id)
+        // As game.started: `id` is the session and `game_id` the game; a
+        // payload with only `id` names the game.
+        if let game = try c.decodeIfPresent(String.self, forKey: .gameID) {
+            gameID = game
+            sessionID = id
+        } else if let id {
+            gameID = id
+            sessionID = nil
+        } else {
+            throw DecodingError.keyNotFound(CodingKeys.gameID, .init(codingPath: c.codingPath, debugDescription: "game_id"))
+        }
+        name = try c.decodeIfPresent(String.self, forKey: .name)
+        reason = try c.decodeIfPresent(String.self, forKey: .reason) ?? c.decodeIfPresent(String.self, forKey: .readyReason)
+    }
+
+    var key: SunlightGameKey { SunlightGameKey(provider: provider, id: gameID) }
+}
+
 struct SunlightSnapshot: Codable, Equatable {
     var downloads: [SunlightDownload]?
     var sessions: [SunlightSession]?
@@ -154,6 +199,8 @@ enum SunlightEvent: Equatable {
     /// Answered (here or elsewhere), cancelled or expired.
     case promptClosed(SunlightPromptClosed)
     case session(type: String, SunlightSession)
+    /// The game's window is up ("game_ready"): the stream can be shown.
+    case gameReady(SunlightGameReady)
     /// An event this client does not know, or could not read.
     case other(type: String)
 
@@ -192,6 +239,7 @@ enum SunlightEvent: Equatable {
         case "prompt.closed": return payload(SunlightPromptClosed.self).map { .promptClosed($0) } ?? .other(type: type)
         case "game.starting", "game.started", "game.stopping", "game.stopped":
             return payload(SunlightSession.self).map { .session(type: type, $0) } ?? .other(type: type)
+        case "game.ready": return payload(SunlightGameReady.self).map { .gameReady($0) } ?? .other(type: type)
         default: return .other(type: type)
         }
     }

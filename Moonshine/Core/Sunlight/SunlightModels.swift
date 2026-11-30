@@ -461,13 +461,20 @@ struct SunlightSession: Codable, Equatable {
     var startedAt: Date?
     var endedAt: Date?
     var endReason: String?
+    /// The game shows its window ("game_ready" servers): `readyReason` is
+    /// fullscreen, window, timeout or immediate.
+    var ready: Bool? = nil
+    var readyAt: Date? = nil
+    var readyReason: String? = nil
 
     enum CodingKeys: String, CodingKey {
-        case id, provider, name, state
+        case id, provider, name, state, ready
         case gameID = "game_id"
         case startedAt = "started_at"
         case endedAt = "ended_at"
         case endReason = "end_reason"
+        case readyAt = "ready_at"
+        case readyReason = "ready_reason"
     }
 
     var key: SunlightGameKey { SunlightGameKey(provider: provider, id: gameID) }
