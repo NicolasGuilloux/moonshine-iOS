@@ -45,6 +45,9 @@ import SwiftUI
 
         #if DEBUG
         let arguments = ProcessInfo.processInfo.arguments
+        if arguments.contains("-MoonshineQA") {
+            QAHarness.install(store: store, companion: companion, router: router, navigation: navigation)
+        }
         if arguments.contains("-MoonshineLandscape") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
                 navigation.view.window?.windowScene?.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight))

@@ -74,9 +74,21 @@ final class Gamepad: NSObject, ObservableObject {
         isSuspended = false
     }
 
+    #if DEBUG
+    /// QAHarness: a virtual controller, for presses sent from the Mac.
+    private var virtualController = false
+    func simulateConnected() {
+        virtualController = true
+        isConnected = true
+    }
+    #endif
+
     @objc private func controllersChanged() {
         let controllers = GCController.controllers()
         isConnected = !controllers.isEmpty
+        #if DEBUG
+        if virtualController { isConnected = true }
+        #endif
         controllerName = controllers.first?.vendorName
     }
 
