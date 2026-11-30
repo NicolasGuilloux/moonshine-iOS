@@ -231,8 +231,9 @@ struct StreamReveal: Equatable {
 
 /// After "Afficher le stream", before Sunlight saw the game: the launch can
 /// still fail behind the stream (Steam's dialog left unanswered, a game that
-/// never starts or closes at once). Then the stream closes and the usual
-/// popup says why, as when the launch screen is still up. A game seen on
+/// never starts or closes at once). The stream stays open (the user may be
+/// at the PC's screen) and the usual popup says why once the user leaves it
+/// (DeferredLaunchStop). A game seen on
 /// screen, played a while, or stopped (by the user or Sunlight) ends
 /// without a popup. Pure logic, kept apart from the app so it can be tested.
 struct ShownLaunch: Equatable {
@@ -303,6 +304,31 @@ struct ShownLaunch: Equatable {
         guard date.timeIntervalSince(since) >= StreamReveal.Timing.vanishGrace else { return }
         let end = LaunchStop(kind: .vanished, sessionID: seen)
         if Self.isFailure(end, shownFor: date.timeIntervalSince(shownAt)) { stop = end } else { ended = true }
+    }
+}
+
+/// A launch failure seen while the stream is shown (ShownLaunch): the stream
+/// stays open, a discreet hint says the game stopped, and the popup comes
+/// once the user leaves the stream (or Sunshine closes it). Pure logic.
+struct DeferredLaunchStop: Equatable {
+    private(set) var stop: LaunchStop?
+
+    /// The first failure counts.
+    mutating func failed(_ stop: LaunchStop) {
+        if self.stop == nil { self.stop = stop }
+    }
+
+    /// The stream closed: the failure to tell, once.
+    mutating func streamClosed() -> LaunchStop? {
+        defer { stop = nil }
+        return stop
+    }
+
+    /// The hint over the stream, while the failure waits.
+    var hint: (title: String, detail: String)? {
+        guard let stop else { return nil }
+        let title = stop.kind == .failed ? "Le jeu n'a pas démarré sur le PC" : "Le jeu s'est arrêté sur le PC"
+        return (title, "Quitte le stream pour voir pourquoi.")
     }
 }
 

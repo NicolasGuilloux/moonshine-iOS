@@ -2,8 +2,8 @@ import XCTest
 @testable import SunlightKit
 
 /// "Afficher le stream" before Sunlight saw the game, then the launch ends:
-/// a failure closes the stream with the usual popup; a game seen, played or
-/// stopped does not. Payloads in the shape Sunlight sends (game.stopped).
+/// a failure keeps the stream open with a hint and the usual popup comes
+/// once the user leaves the stream; a game seen, played or stopped has none. Payloads in the shape Sunlight sends (game.stopped).
 final class SunlightShownLaunchTests: XCTestCase {
     private let t0 = Date(timeIntervalSinceReferenceDate: 2_000_000)
     private func at(_ seconds: TimeInterval) -> Date { t0.addingTimeInterval(seconds) }
@@ -126,6 +126,36 @@ final class SunlightShownLaunchTests: XCTestCase {
         shown.polled([], key: key, at: at(20))
         shown.polled([], key: key, at: at(30))
         XCTAssertNil(shown.stop, "a detected game that leaves is no failure")
+    }
+
+    // MARK: The popup waits for the user to leave the stream
+
+    func testFailureWaitsForTheStreamToClose() throws {
+        var shown = try shownOnAttention()
+        shown.gameEnded(try stopped(#"{"id": "7b57528426c0bf98", "provider": "steam", "game_id": "480", "name": "Spacewar", "state": "ended", "ended_at": "2026-11-30T21:03:14Z", "end_reason": "failed", "error_code": "steam_waiting_user", "error": "Steam n'a pas lancé le jeu : il attendait l'acceptation du contrat de licence du jeu sur le PC."}"#), at: at(186))
+        var deferred = DeferredLaunchStop()
+        deferred.failed(try XCTUnwrap(shown.stop))
+        // While the stream stays: a hint, no popup.
+        XCTAssertEqual(deferred.hint?.title, "Le jeu n'a pas démarré sur le PC")
+        XCTAssertEqual(deferred.hint?.detail, "Quitte le stream pour voir pourquoi.")
+        // The user leaves the stream: the popup, once.
+        let stop = try XCTUnwrap(deferred.streamClosed())
+        XCTAssertEqual(stop.errorCode, "steam_waiting_user")
+        XCTAssertEqual(MoonshineErrors.alert(stop, game: "Spacewar", host: "Mewenn").title, "Le jeu n'a pas démarré")
+        XCTAssertNil(deferred.streamClosed())
+        XCTAssertNil(deferred.hint)
+    }
+
+    func testExitWaitsWithItsOwnHintAndTheFirstFailureCounts() {
+        var deferred = DeferredLaunchStop()
+        XCTAssertNil(deferred.hint, "nothing to tell: no hint, no popup")
+        XCTAssertNil(deferred.streamClosed())
+        var exited = LaunchStop(kind: .exited)
+        exited.exitCode = 1
+        deferred.failed(exited)
+        deferred.failed(LaunchStop(kind: .vanished))
+        XCTAssertEqual(deferred.hint?.title, "Le jeu s'est arrêté sur le PC")
+        XCTAssertEqual(deferred.streamClosed()?.kind, .exited)
     }
 
     func testQuickExitBoundary() {

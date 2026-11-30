@@ -75,6 +75,10 @@ final class StreamLauncher {
     private var shown: ShownLaunch?
     private var shownSignals: AnyCancellable?
     private var shownTimer: Timer?
+    /// A failure seen while the stream stays shown: the popup waits for the
+    /// user to leave the stream.
+    private var deferredStop = DeferredLaunchStop()
+    private var deferredLaunch: (item: GameItem, bitrateKbps: Int?, host: String?)?
 
     /// The reveal's timeline in the console (debug builds).
     private func trace(_ step: String) {
@@ -210,6 +214,8 @@ final class StreamLauncher {
     private func begin(_ item: GameItem, bitrateKbps: Int?, resume: Bool = false) {
         lateStopWatch = nil
         stopShownWatch()
+        deferredStop = DeferredLaunchStop()
+        deferredLaunch = nil
         store.launching = item
         let work = DispatchWorkItem { [weak self] in
             self?.pending = nil
@@ -390,6 +396,14 @@ final class StreamLauncher {
         store.launching = nil
         store.streamDidEnd()
         companion.streamDidEnd()
+        // The launch failed while the stream was shown: say why now.
+        if let stop = deferredStop.streamClosed(), let launch = deferredLaunch {
+            deferredLaunch = nil
+            trace("stream left: tells the failure (\(stop.kind))")
+            store.present(MoonshineErrors.alert(stop, game: launch.item.name, host: launch.host), hostID: launch.item.hostID,
+                          retry: { [weak self] in self?.launch(launch.item, bitrateKbps: launch.bitrateKbps) },
+                          relaunch: launch.item)
+        }
     }
 
     // MARK: Reveal
@@ -532,8 +546,8 @@ final class StreamLauncher {
     // MARK: Shown on request
 
     /// Follows a launch shown on request (game.ready, game.stopped, polled
-    /// sessions) until the game is detected or ends. A failed launch closes
-    /// the stream with the usual popup.
+    /// sessions) until the game is detected or ends. A failed launch keeps
+    /// the stream open with a hint; the usual popup comes once it is left.
     private func watchShownLaunch(_ watch: ShownLaunch, key: SunlightGameKey, token: Int) {
         stopShownWatch()
         shown = watch
@@ -567,11 +581,13 @@ final class StreamLauncher {
     private func checkShown() {
         guard let shown else { return }
         if let stop = shown.stop, let launch = revealLaunch {
-            trace("game ended after it was shown on request: \(stop.kind) \(stop.errorCode ?? stop.endReason ?? "")")
+            // The stream stays: the user may be looking at the PC. A hint
+            // now, the popup once the stream is left.
+            trace("game ended after it was shown on request: \(stop.kind) \(stop.errorCode ?? stop.endReason ?? ""); popup when the stream is left")
             stopShownWatch()
-            generation += 1
-            leaveLaunch(MoonshineErrors.alert(stop, game: launch.item.name, host: launch.host),
-                        item: launch.item, bitrateKbps: launch.bitrateKbps)
+            deferredStop.failed(stop)
+            deferredLaunch = launch
+            if let hint = deferredStop.hint, let view = streamController?.view { StreamHint.show(hint.title, detail: hint.detail, in: view) }
         } else if !shown.watching {
             trace(shown.detected ? "shown: detected" : "shown: ended normally")
             stopShownWatch()
@@ -613,5 +629,51 @@ final class StreamLauncher {
         DispatchQueue.main.asyncAfter(deadline: .now() + StreamReveal.Timing.lateStop) { [weak self] in
             if self?.generation == token { self?.lateStopWatch = nil }
         }
+    }
+}
+
+/// A discreet banner over the stream (no input taken), gone after a while.
+enum StreamHint {
+    static func show(_ title: String, detail: String, in view: UIView, for seconds: TimeInterval = 8) {
+        let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterialDark))
+        blur.isUserInteractionEnabled = false
+        blur.layer.cornerRadius = 14
+        blur.clipsToBounds = true
+        blur.alpha = 0
+        blur.accessibilityIdentifier = "stream-hint"
+
+        let titleLabel = UILabel()
+        titleLabel.text = title
+        titleLabel.font = .systemFont(ofSize: 14, weight: .semibold)
+        titleLabel.textColor = .white
+        let detailLabel = UILabel()
+        detailLabel.text = detail
+        detailLabel.font = .systemFont(ofSize: 12)
+        detailLabel.textColor = UIColor.white.withAlphaComponent(0.75)
+        let icon = UIImageView(image: UIImage(systemName: "exclamationmark.circle.fill"))
+        icon.tintColor = .systemYellow
+        icon.setContentHuggingPriority(.required, for: .horizontal)
+
+        let texts = UIStackView(arrangedSubviews: [titleLabel, detailLabel])
+        texts.axis = .vertical
+        texts.spacing = 2
+        let row = UIStackView(arrangedSubviews: [icon, texts])
+        row.spacing = 10
+        row.alignment = .center
+        row.translatesAutoresizingMaskIntoConstraints = false
+        blur.contentView.addSubview(row)
+        blur.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(blur)
+        NSLayoutConstraint.activate([
+            row.leadingAnchor.constraint(equalTo: blur.contentView.leadingAnchor, constant: 14),
+            row.trailingAnchor.constraint(equalTo: blur.contentView.trailingAnchor, constant: -16),
+            row.topAnchor.constraint(equalTo: blur.contentView.topAnchor, constant: 10),
+            row.bottomAnchor.constraint(equalTo: blur.contentView.bottomAnchor, constant: -10),
+            blur.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            blur.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 12),
+            blur.widthAnchor.constraint(lessThanOrEqualTo: view.widthAnchor, constant: -32),
+        ])
+        UIView.animate(withDuration: 0.25) { blur.alpha = 1 }
+        UIView.animate(withDuration: 0.4, delay: seconds, options: []) { blur.alpha = 0 } completion: { _ in blur.removeFromSuperview() }
     }
 }
