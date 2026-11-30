@@ -168,60 +168,105 @@ struct SunlightGameReady: Decodable, Equatable {
         }
         name = try c.decodeIfPresent(String.self, forKey: .name)
         reason = try c.decodeIfPresent(String.self, forKey: .reason) ?? c.decodeIfPresent(String.self, forKey: .readyReason)
-        // Optional extra: a shape this client cannot read is ignored.
+        // Optional ("game_ready_probes"); read leniently.
         detection = (try? c.decodeIfPresent(SunlightReadyDetection.self, forKey: .detection)) ?? nil
     }
 
     var key: SunlightGameKey { SunlightGameKey(provider: provider, id: gameID) }
 }
 
-/// The `detection` of game.ready: the probe that saw the game (fullscreen,
-/// window, image, log, command...) and the probes tried. Read leniently:
-/// a probe may be a name or an object (`kind`/`type`/`probe`/`name`, with
-/// an optional `label`), under `matched` or `probe`, and `tried` (or
-/// `probes`) a list of either.
-struct SunlightReadyDetection: Decodable, Equatable {
-    var matched: String?
-    /// The server's own words for the match, if any.
-    var label: String?
-    var tried: [String]
+/// How Sunlight decided the game was ready (`detection`, on game.ready and
+/// on sessions, "game_ready_probes"): each probe it ran and what it saw.
+/// Read leniently: a missing field is nil, an unreadable probe is skipped,
+/// and an unreadable `detection` reads as empty rather than failing the
+/// event or the session.
+struct SunlightReadyDetection: Codable, Equatable {
+    struct Probe: Codable, Equatable {
+        /// fullscreen, window, image, log, command (or a newer kind).
+        var type: String
+        var matched: Bool
+        var checks: Int?
+        /// The windows' last state: none, shown, fullscreen.
+        var state: String?
+        /// Image similarity: the last and the best, against `threshold`.
+        var score: Double?
+        var bestScore: Double?
+        var threshold: Double?
+        /// The last problem: no display, file missing, command not found.
+        var error: String?
 
-    init(matched: String? = nil, label: String? = nil, tried: [String] = []) {
-        self.matched = matched
-        self.label = label
-        self.tried = tried
+        enum CodingKeys: String, CodingKey {
+            case type, matched, checks, state, score, threshold, error
+            case bestScore = "best_score"
+        }
+
+        init(type: String, matched: Bool, checks: Int? = nil, state: String? = nil, score: Double? = nil,
+             bestScore: Double? = nil, threshold: Double? = nil, error: String? = nil) {
+            self.type = type
+            self.matched = matched
+            self.checks = checks
+            self.state = state
+            self.score = score
+            self.bestScore = bestScore
+            self.threshold = threshold
+            self.error = error
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            type = try c.decode(String.self, forKey: .type)
+            matched = (try? c.decodeIfPresent(Bool.self, forKey: .matched)) ?? false
+            checks = try? c.decodeIfPresent(Int.self, forKey: .checks)
+            state = try? c.decodeIfPresent(String.self, forKey: .state)
+            score = try? c.decodeIfPresent(Double.self, forKey: .score)
+            bestScore = try? c.decodeIfPresent(Double.self, forKey: .bestScore)
+            threshold = try? c.decodeIfPresent(Double.self, forKey: .threshold)
+            error = try? c.decodeIfPresent(String.self, forKey: .error)
+        }
+    }
+
+    /// any or all: whether one probe or every probe had to match.
+    var match: String?
+    var elapsedMs: Int?
+    var error: String?
+    var probes: [Probe]
+
+    enum CodingKeys: String, CodingKey {
+        case match, error, probes
+        case elapsedMs = "elapsed_ms"
+    }
+
+    init(match: String? = nil, elapsedMs: Int? = nil, error: String? = nil, probes: [Probe] = []) {
+        self.match = match
+        self.elapsedMs = elapsedMs
+        self.error = error
+        self.probes = probes
     }
 
     init(from decoder: Decoder) throws {
-        guard case .object(let fields) = try JSONValue(from: decoder) else {
-            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "detection"))
+        guard let c = try? decoder.container(keyedBy: CodingKeys.self) else {
+            match = nil
+            elapsedMs = nil
+            error = nil
+            probes = []
+            return
         }
-        let match = fields["matched"] ?? fields["probe"] ?? fields["match"]
-        matched = match.flatMap(Self.probe) ?? fields["kind"]?.string ?? fields["type"]?.string
-        label = match?.field("label") ?? fields["label"]?.string ?? fields["description"]?.string
-        let list = fields["tried"] ?? fields["probes"]
-        if case .array(let items)? = list { tried = items.compactMap(Self.probe) } else { tried = [] }
+        match = try? c.decodeIfPresent(String.self, forKey: .match)
+        elapsedMs = (try? c.decodeIfPresent(Int.self, forKey: .elapsedMs))
+            ?? (try? c.decodeIfPresent(Double.self, forKey: .elapsedMs)).flatMap { $0.map { Int($0) } }
+        error = try? c.decodeIfPresent(String.self, forKey: .error)
+        probes = ((try? c.decodeIfPresent([Lossy<Probe>].self, forKey: .probes)) ?? nil)?.compactMap(\.value) ?? []
     }
 
-    private static func probe(_ value: JSONValue) -> String? {
-        if let name = value.string { return name }
-        return value.field("kind") ?? value.field("type") ?? value.field("probe") ?? value.field("name")
+    /// The probe that saw the game: the matched one named by the ready
+    /// reason, else the first matched one.
+    func matchedProbe(reason: String?) -> Probe? {
+        probes.first { $0.matched && $0.type == reason } ?? probes.first(where: \.matched)
     }
 
-    /// Just enough JSON to read a shape that is not fixed yet.
-    private enum JSONValue: Decodable {
-        case string(String), object([String: JSONValue]), array([JSONValue]), other
-
-        init(from decoder: Decoder) throws {
-            let c = try decoder.singleValueContainer()
-            if let s = try? c.decode(String.self) { self = .string(s) }
-            else if let o = try? c.decode([String: JSONValue].self) { self = .object(o) }
-            else if let a = try? c.decode([JSONValue].self) { self = .array(a) }
-            else { self = .other }
-        }
-
-        var string: String? { if case .string(let s) = self { return s } else { return nil } }
-        func field(_ key: String) -> String? { if case .object(let o) = self { return o[key]?.string } else { return nil } }
+    private struct Lossy<T: Decodable>: Decodable {
+        let value: T?
+        init(from decoder: Decoder) throws { value = try? T(from: decoder) }
     }
 }
 

@@ -400,10 +400,10 @@ struct LaunchScreen: View {
     /// The last step: what Sunlight saw, or why the stream is offered.
     private func windowTitle(shortcut: Bool) -> String {
         if detected {
-            return Self.detectedTitle(curtain.detection?.matched ?? curtain.readyReason, label: curtain.detection?.label)
+            return SunlightFormat.readyTitle(reason: curtain.readyReason, detection: curtain.detection)
         }
         switch curtain.offer {
-        case .notDetected?: return "Jeu non détecté en plein écran"
+        case .notDetected?: return "Jeu non détecté à l'écran"
         case .noAnswer?: return "En attente de Sunlight"
         case .noDetection?: return "Détection automatique indisponible"
         case .gameStopped?: return "Jeu arrêté sur le PC"
@@ -423,9 +423,11 @@ struct LaunchScreen: View {
     private var offerExplanation: String? {
         switch curtain.offer {
         case .notDetected?:
-            let tried = (curtain.detection?.tried ?? []).map(Self.probeName)
-            let list = tried.isEmpty ? "" : " (essayé : \(tried.joined(separator: ", ")))"
-            return "Le jeu n'a pas été détecté en plein écran\(list). Affiche le stream quand tu veux."
+            // What each probe saw, e.g. "Plein écran : aucune fenêtre · Image : meilleur score 0,62 / 0,90".
+            guard let details = SunlightFormat.notReadyDetails(curtain.detection) else {
+                return "Le jeu n'a pas été détecté en plein écran. Affiche le stream quand tu veux."
+            }
+            return "Sunlight n'a pas vu le jeu à l'écran (\(details)). Affiche le stream quand tu veux."
         case .noAnswer?:
             return "Sunlight ne dit toujours pas si le jeu est à l'écran. Il est peut-être déjà prêt."
         case .noDetection?:
@@ -434,30 +436,6 @@ struct LaunchScreen: View {
             return "Le jeu s'est arrêté avant d'être détecté."
         case nil:
             return nil
-        }
-    }
-
-    /// "Fenêtre plein écran détectée"… from the probe that matched.
-    static func detectedTitle(_ kind: String?, label: String?) -> String {
-        switch kind {
-        case "fullscreen": return "Fenêtre plein écran détectée"
-        case "window": return "Fenêtre du jeu détectée"
-        case "image": return "Écran du jeu détecté"
-        case "log": return "Signal du jeu détecté (journal)"
-        case "command": return "Signal du jeu détecté (commande)"
-        case "immediate": return "Écran prêt"
-        default: return label ?? "Jeu détecté"
-        }
-    }
-
-    static func probeName(_ kind: String) -> String {
-        switch kind {
-        case "fullscreen": return "plein écran"
-        case "window": return "fenêtre"
-        case "image": return "image"
-        case "log": return "journal"
-        case "command": return "commande"
-        default: return kind
         }
     }
 

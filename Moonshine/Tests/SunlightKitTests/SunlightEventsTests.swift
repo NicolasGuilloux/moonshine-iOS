@@ -95,35 +95,91 @@ final class SunlightEventsTests: XCTestCase {
         XCTAssertEqual(event("game.ready", #"{"provider": "steam"}"#), .other(type: "game.ready"))
     }
 
-    func testGameReadyDetection() {
-        // Names or objects, under matched/probe, tried/probes.
-        let a = #"{"id": "s", "provider": "steam", "game_id": "570", "reason": "image", "detection": {"matched": "image", "tried": ["fullscreen", "image"]}}"#
-        guard case .gameReady(let r) = event("game.ready", a) else { return XCTFail() }
-        XCTAssertEqual(r.detection, SunlightReadyDetection(matched: "image", tried: ["fullscreen", "image"]))
-        let b = #"{"id": "s", "provider": "steam", "game_id": "570", "reason": "log", "detection": {"probe": {"kind": "log", "label": "Ready line"}, "probes": [{"kind": "fullscreen"}, {"type": "log"}]}}"#
-        guard case .gameReady(let r2) = event("game.ready", b) else { return XCTFail() }
-        XCTAssertEqual(r2.detection, SunlightReadyDetection(matched: "log", label: "Ready line", tried: ["fullscreen", "log"]))
-        // A timeout tells what was tried, without a match.
-        let c = #"{"id": "s", "provider": "steam", "game_id": "570", "reason": "timeout", "detection": {"tried": ["fullscreen", "window"]}}"#
-        guard case .gameReady(let r3) = event("game.ready", c) else { return XCTFail() }
-        XCTAssertNil(r3.detection?.matched)
-        XCTAssertEqual(r3.detection?.tried, ["fullscreen", "window"])
-        // An unreadable detection is ignored, not the event.
-        let d = #"{"id": "s", "provider": "steam", "game_id": "570", "reason": "window", "detection": "window"}"#
-        guard case .gameReady(let r4) = event("game.ready", d) else { return XCTFail() }
-        XCTAssertNil(r4.detection)
-        XCTAssertEqual(r4.reason, "window")
+    /// Payloads as Sunlight 2d976a2 sends them (README "Detection details"),
+    /// from runs on Mewenn.
+    func testGameReadyDetectionFullscreen() {
+        let json = """
+        {"id": "a1", "provider": "steam", "game_id": "1030300", "name": "Hollow Knight: Silksong", "state": "running",
+         "started_at": "2026-11-30T09:00:00Z", "ready": true, "ready_at": "2026-11-30T09:00:36Z", "ready_reason": "fullscreen",
+         "detection": {"match": "any", "elapsed_ms": 36001,
+                       "probes": [{"type": "fullscreen", "matched": true, "checks": 36, "state": "fullscreen"}]},
+         "reason": "fullscreen"}
+        """
+        guard case .gameReady(let r) = event("game.ready", json) else { return XCTFail() }
+        XCTAssertEqual(r.reason, "fullscreen")
+        XCTAssertEqual(r.detection, SunlightReadyDetection(match: "any", elapsedMs: 36001, probes: [
+            .init(type: "fullscreen", matched: true, checks: 36, state: "fullscreen")]))
+        XCTAssertEqual(r.detection?.matchedProbe(reason: r.reason)?.type, "fullscreen")
+        XCTAssertEqual(SunlightFormat.readyTitle(reason: r.reason, detection: r.detection), "Fenêtre plein écran détectée")
+    }
+
+    func testGameReadyDetectionImage() {
+        let json = """
+        {"id": "a2", "provider": "steam", "game_id": "1030300", "name": "Hollow Knight: Silksong", "state": "running",
+         "ready": true, "ready_reason": "image",
+         "detection": {"match": "any", "elapsed_ms": 39012,
+                       "probes": [{"type": "fullscreen", "matched": false, "checks": 39, "state": "shown"},
+                                  {"type": "image", "matched": true, "checks": 20, "score": 0.987, "best_score": 0.987, "threshold": 0.9}]},
+         "reason": "image"}
+        """
+        guard case .gameReady(let r) = event("game.ready", json) else { return XCTFail() }
+        let probe = r.detection?.matchedProbe(reason: "image")
+        XCTAssertEqual(probe, .init(type: "image", matched: true, checks: 20, score: 0.987, bestScore: 0.987, threshold: 0.9))
+        XCTAssertEqual(SunlightFormat.readyTitle(reason: r.reason, detection: r.detection), "Écran du jeu reconnu (0,99 / 0,90)")
+    }
+
+    func testGameReadyDetectionTimeoutExplainsItself() {
+        let json = """
+        {"id": "a3", "provider": "custom", "game_id": "the-legend-of-zelda-ocarina-of-time", "name": "Zelda", "state": "running",
+         "ready": true, "ready_reason": "timeout",
+         "detection": {"match": "any", "elapsed_ms": 45003, "error": "no display",
+                       "probes": [{"type": "fullscreen", "matched": false, "checks": 45, "state": "none"},
+                                  {"type": "image", "matched": false, "checks": 0, "error": "no display"},
+                                  {"type": "image", "matched": false, "checks": 22, "score": 0.41, "best_score": 0.62, "threshold": 0.9},
+                                  {"type": "log", "matched": false, "checks": 45, "error": "open /games/longshot.log: no such file"},
+                                  {"matched": true}]},
+         "reason": "timeout"}
+        """
+        guard case .gameReady(let r) = event("game.ready", json) else { return XCTFail() }
+        XCTAssertEqual(r.reason, "timeout")
+        XCTAssertFalse(StreamReveal.isDetection(r.reason))
+        // A probe without a type is skipped, not the event.
+        XCTAssertEqual(r.detection?.probes.count, 4)
+        XCTAssertNil(r.detection?.matchedProbe(reason: r.reason))
+        XCTAssertEqual(r.detection?.error, "no display")
+        XCTAssertEqual(SunlightFormat.notReadyDetails(r.detection),
+                       "Plein écran : aucune fenêtre · Image : no display · Image : meilleur score 0,62 / 0,90 · Journal : open /games/longshot.log: no such file")
+    }
+
+    func testGameReadyDetectionLenient() {
+        // Not an object: ignored, the event stays.
+        guard case .gameReady(let r) = event("game.ready", #"{"id": "s", "provider": "steam", "game_id": "570", "reason": "window", "detection": "window"}"#) else { return XCTFail() }
+        XCTAssertEqual(r.reason, "window")
+        XCTAssertEqual(r.detection?.probes ?? [], [])
+        // Odd fields: a missing `matched` is false, a float elapsed_ms is read.
+        guard case .gameReady(let r2) = event("game.ready", #"{"id": "s", "provider": "steam", "game_id": "570", "reason": "log", "detection": {"elapsed_ms": 49000.5, "probes": [{"type": "log"}, {"type": "log", "matched": true, "checks": "x"}]}}"#) else { return XCTFail() }
+        XCTAssertEqual(r2.detection?.elapsedMs, 49000)
+        XCTAssertEqual(r2.detection?.probes.map(\.matched), [false, true])
+        XCTAssertNil(r2.detection?.probes.last?.checks)
+        XCTAssertEqual(SunlightFormat.readyTitle(reason: r2.reason, detection: r2.detection), "Signal du jeu détecté (journal)")
+        // Without detection, the reason names the step.
+        XCTAssertEqual(SunlightFormat.readyTitle(reason: "window", detection: nil), "Fenêtre du jeu détectée")
+        XCTAssertEqual(SunlightFormat.readyTitle(reason: "neural", detection: nil), "Jeu détecté")
+        XCTAssertNil(SunlightFormat.notReadyDetails(nil))
     }
 
     func testSessionReadyFields() throws {
         let json = """
-        {"sessions": [{"id": "s1", "provider": "steam", "game_id": "570", "state": "running", "ready": true, "ready_at": "2026-11-28T10:00:30Z", "ready_reason": "timeout"},
+        {"sessions": [{"id": "s1", "provider": "steam", "game_id": "570", "state": "running", "ready": true, "ready_at": "2026-11-28T10:00:30Z", "ready_reason": "timeout",
+                       "detection": {"match": "any", "elapsed_ms": 45000, "probes": [{"type": "log", "matched": false, "checks": 45}]}},
                       {"id": "s2", "provider": "steam", "game_id": "620", "state": "starting"}]}
         """
         let list = try SunlightJSON.decoder().decode(SunlightSessionsResponse.self, from: Data(json.utf8)).sessions ?? []
         XCTAssertEqual(list.first?.ready, true)
         XCTAssertEqual(list.first?.readyReason, "timeout")
         XCTAssertNotNil(list.first?.readyAt)
+        // The session carries the detection too.
+        XCTAssertEqual(list.first?.detection?.probes.first?.type, "log")
         // Older servers: no ready fields.
         XCTAssertNil(list.last?.ready)
         XCTAssertNil(list.last?.readyReason)

@@ -53,7 +53,8 @@ final class StreamRevealTests: XCTestCase {
         XCTAssertEqual(r.phase, .finishing)
         // No timer: started long ago, still covered.
         XCTAssertFalse(r.shouldReveal(at: at(hourLater)))
-        let detection = SunlightReadyDetection(matched: "image", tried: ["fullscreen", "image"])
+        let detection = SunlightReadyDetection(match: "any", elapsedMs: 39000, probes: [
+            .init(type: "image", matched: true, score: 0.987, bestScore: 0.987, threshold: 0.9)])
         r.gameReady(at: at(12), reason: "image", detection: detection)
         XCTAssertTrue(r.detected)
         XCTAssertTrue(r.shouldReveal(at: at(12)))

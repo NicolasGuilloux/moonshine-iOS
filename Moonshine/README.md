@@ -63,11 +63,16 @@ time: only when Sunlight detects it on screen, or when the user asks.
   (`fullscreen`, `window`, `image`, `log`, `command`, `immediate`, and
   reasons added later). The last step names what was seen ("Fenêtre plein
   écran détectée", "Écran du jeu détecté"...), from the event's optional
-  `detection` (the probe that matched, the probes tried; read leniently,
-  ignored when absent or unreadable).
+  `detection` ("game_ready_probes": `match`, `elapsed_ms`, `error` and
+  each probe's `type`, `matched`, `checks`, `state`, `score`,
+  `best_score`, `threshold`, `error`), also on sessions: the matched probe
+  named by the reason, with the image score ("Écran du jeu reconnu
+  (0,99 / 0,90)"). Read leniently: missing fields are empty, an
+  unreadable probe is skipped.
 - Reason `timeout` (Sunlight's detection gave up): the launch screen stays,
-  says the game was not detected in full screen (and which probes were
-  tried), and offers "Afficher le stream" (A) next to Annuler (B). The same
+  says the game was not seen, with what each probe saw ("Plein écran :
+  aucune fenêtre · Image : meilleur score 0,62 / 0,90", or its error), and
+  offers "Afficher le stream" (A) next to Annuler (B). The same
   button is offered after 60 s of frames without any answer from Sunlight,
   or when the game stops before it is detected.
 - With an older Sunlight (no `game_ready`): "Afficher le stream" as soon

@@ -80,3 +80,74 @@ enum SunlightFormat {
         "\(Int((min(max(fraction, 0), 1) * 100).rounded(.down))) %"
     }
 }
+
+// MARK: - Game ready detection
+
+extension SunlightFormat {
+    /// The launch screen's last step once Sunlight saw the game: from the
+    /// probe that matched (or the ready reason), e.g. "Fenêtre plein écran
+    /// détectée", "Écran du jeu reconnu (0,99 / 0,90)".
+    static func readyTitle(reason: String?, detection: SunlightReadyDetection?) -> String {
+        let probe = detection?.matchedProbe(reason: reason)
+        switch probe?.type ?? reason {
+        case "fullscreen": return "Fenêtre plein écran détectée"
+        case "window": return "Fenêtre du jeu détectée"
+        case "image":
+            guard let score = probe?.score ?? probe?.bestScore else { return "Écran du jeu reconnu" }
+            return "Écran du jeu reconnu (\(scoreText(score, threshold: probe?.threshold)))"
+        case "log": return "Signal du jeu détecté (journal)"
+        case "command": return "Signal du jeu détecté (commande)"
+        case "immediate": return "Écran prêt"
+        default: return "Jeu détecté"
+        }
+    }
+
+    /// Why Sunlight did not see the game (`timeout`): each probe it ran,
+    /// e.g. "Plein écran : aucune fenêtre · Image : meilleur score 0,62 / 0,90".
+    /// nil without details.
+    static func notReadyDetails(_ detection: SunlightReadyDetection?) -> String? {
+        guard let detection else { return nil }
+        var parts = detection.probes.map(probeSummary)
+        if let error = detection.error, !error.isEmpty, !detection.probes.contains(where: { $0.error == error }) {
+            parts.append(error)
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    static func probeName(_ type: String) -> String {
+        switch type {
+        case "fullscreen": return "Plein écran"
+        case "window": return "Fenêtre"
+        case "image": return "Image"
+        case "log": return "Journal"
+        case "command": return "Commande"
+        default: return type.prefix(1).uppercased() + type.dropFirst()
+        }
+    }
+
+    static func probeSummary(_ probe: SunlightReadyDetection.Probe) -> String {
+        let name = probeName(probe.type)
+        if let error = probe.error, !error.isEmpty { return "\(name) : \(error)" }
+        switch probe.type {
+        case "image":
+            guard let best = probe.bestScore ?? probe.score else { return "\(name) : aucune capture" }
+            return "\(name) : meilleur score \(scoreText(best, threshold: probe.threshold))"
+        case "fullscreen", "window":
+            switch probe.state {
+            case "none"?, nil: return "\(name) : aucune fenêtre"
+            case "shown"?: return probe.type == "fullscreen" ? "\(name) : fenêtre pas en plein écran" : "\(name) : fenêtre visible"
+            default: return "\(name) : \(probe.state ?? "")"
+            }
+        case "log": return "\(name) : ligne attendue absente"
+        case "command": return "\(name) : pas de signal"
+        default: return "\(name) : rien vu"
+        }
+    }
+
+    /// "0,62 / 0,90", or "0,62" without a threshold.
+    static func scoreText(_ score: Double, threshold: Double?) -> String {
+        func two(_ value: Double) -> String { String(format: "%.2f", value).replacingOccurrences(of: ".", with: ",") }
+        guard let threshold, threshold > 0 else { return two(score) }
+        return "\(two(score)) / \(two(threshold))"
+    }
+}

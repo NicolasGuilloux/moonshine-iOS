@@ -466,9 +466,11 @@ struct SunlightSession: Codable, Equatable {
     var ready: Bool? = nil
     var readyAt: Date? = nil
     var readyReason: String? = nil
+    /// The probes that decided it ("game_ready_probes").
+    var detection: SunlightReadyDetection? = nil
 
     enum CodingKeys: String, CodingKey {
-        case id, provider, name, state, ready
+        case id, provider, name, state, ready, detection
         case gameID = "game_id"
         case startedAt = "started_at"
         case endedAt = "ended_at"

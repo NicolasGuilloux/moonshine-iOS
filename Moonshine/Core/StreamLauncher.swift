@@ -332,7 +332,7 @@ final class StreamLauncher {
                                                           serverHasGameReady: companion.supports(StreamReveal.gameReadyFeature)))
         if reveal.waitsForGame, let key = item.key, let session = companion.session(for: key) {
             // Already reported before the stream view runs.
-            if session.ready == true { reveal.gameReady(at: Date(), reason: session.readyReason) }
+            if session.ready == true { reveal.gameReady(at: Date(), reason: session.readyReason, detection: session.detection) }
             else if session.state == "running" { reveal.gameStarted(at: Date()) }
         }
         self.reveal = reveal
@@ -393,7 +393,7 @@ final class StreamLauncher {
             guard self.generation == token, self.reveal != nil, let session else { return }
             if session.ready == true {
                 if self.reveal?.readyAt == nil { self.trace("polled: ready (\(session.readyReason ?? "?"))") }
-                self.reveal?.gameReady(at: Date(), reason: session.readyReason)
+                self.reveal?.gameReady(at: Date(), reason: session.readyReason, detection: session.detection)
             } else if session.state == "running" {
                 if self.reveal?.gameStartedAt == nil { self.trace("polled: running") }
                 self.reveal?.gameStarted(at: Date())

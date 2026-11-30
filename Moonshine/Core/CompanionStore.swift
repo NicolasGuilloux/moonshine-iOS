@@ -743,6 +743,7 @@ final class CompanionStore: ObservableObject {
             }) {
                 sessions[i].ready = true
                 sessions[i].readyReason = ready.reason
+                sessions[i].detection = ready.detection
             }
             sessionSignals.send(.ready(ready.key, reason: ready.reason, detection: ready.detection))
         case .activityUpdated(let update):

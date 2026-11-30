@@ -183,14 +183,17 @@ struct LibraryView: View {
                         if value.hasPrefix("detected:") {
                             let probe = String(value.dropFirst("detected:".count))
                             curtain.readyReason = probe
-                            curtain.detection = SunlightReadyDetection(matched: probe, tried: ["fullscreen", probe])
+                            curtain.detection = SunlightReadyDetection(match: "any", elapsedMs: 39000, probes: [
+                                .init(type: probe, matched: true, score: 0.987, bestScore: 0.987, threshold: 0.9)])
                             curtain.detected = true
                             return
                         }
                         switch value {
                         case "notDetected":
                             curtain.readyReason = StreamReveal.timeoutReason
-                            curtain.detection = SunlightReadyDetection(tried: ["fullscreen", "window", "image"])
+                            curtain.detection = SunlightReadyDetection(match: "any", elapsedMs: 45000, probes: [
+                                .init(type: "fullscreen", matched: false, state: "none"),
+                                .init(type: "image", matched: false, bestScore: 0.62, threshold: 0.9)])
                             curtain.offer = .notDetected
                         case "noAnswer": curtain.offer = .noAnswer
                         case "gameStopped": curtain.offer = .gameStopped
