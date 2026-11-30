@@ -70,6 +70,9 @@ struct StreamReveal: Equatable {
         case noDetection
         /// The game ended on the PC before it was detected.
         case gameStopped
+        /// Steam waits for an answer on the PC (a licence agreement...): the
+        /// dialog is on the streamed display, so it is offered right away.
+        case attention
     }
 
     let mode: Mode
@@ -84,6 +87,9 @@ struct StreamReveal: Equatable {
     private(set) var stop: LaunchStop?
     private(set) var seenSessionID: String?
     private(set) var missingSince: Date?
+    /// What the launch waits for on the PC (game.attention), until it is
+    /// answered or the game starts.
+    private(set) var attention: LaunchAttention?
 
     init(mode: Mode) { self.mode = mode }
 
@@ -109,7 +115,18 @@ struct StreamReveal: Equatable {
         connected(at: date)
         if firstFrameAt == nil { firstFrameAt = date }
     }
-    mutating func gameStarted(at date: Date) { if gameStartedAt == nil { gameStartedAt = date } }
+    mutating func gameStarted(at date: Date) {
+        if gameStartedAt == nil { gameStartedAt = date }
+        // Whatever Steam asked was answered.
+        attention = nil
+    }
+
+    /// game.attention, or a polled live session: sets or clears what the
+    /// launch waits for on the PC. The wait for game.ready goes on.
+    mutating func attentionChanged(_ session: SunlightSession) {
+        guard session.isLive, session.state != "running", gameStartedAt == nil else { attention = nil; return }
+        attention = LaunchAttention(session: session)
+    }
     /// game.ready (or a polled session with `ready`); the first one counts.
     mutating func gameReady(at date: Date, reason: String?, detection: SunlightReadyDetection? = nil) {
         gameStarted(at: date)
@@ -189,9 +206,11 @@ struct StreamReveal: Equatable {
         case .firstFrame:
             return nil
         case .manual:
-            return gameStoppedAt != nil ? .gameStopped : .noDetection
+            if gameStoppedAt != nil { return .gameStopped }
+            return attention != nil ? .attention : .noDetection
         case .gameReady:
             if detected { return nil }
+            if attention != nil, gameStoppedAt == nil { return .attention }
             if readyAt != nil { return .notDetected }
             if gameStoppedAt != nil { return .gameStopped }
             if date.timeIntervalSince(frame) >= Timing.noAnswerOffer { return .noAnswer }
@@ -207,6 +226,52 @@ struct StreamReveal: Equatable {
         case .gameReady, .manual:
             return gameStartedAt == nil ? .starting : .finishing
         }
+    }
+}
+
+/// What a launch waits for on the PC: Steam's dialog (a licence agreement
+/// to accept...), answered through the stream or on the PC.
+struct LaunchAttention: Equatable {
+    static let steamWaitingUser = "steam_waiting_user"
+
+    var code: String
+    /// Steam's name for the step: `ShowEula`, or another one.
+    var detail: String?
+    /// Sunlight's text, in the client's language.
+    var text: String?
+
+    /// The attention of `session`; nil when it waits for nothing.
+    init?(session: SunlightSession) {
+        guard let code = session.attentionCode?.trimmingCharacters(in: .whitespaces), !code.isEmpty else { return nil }
+        self.code = code
+        detail = session.attentionDetail.flatMap { $0.isEmpty ? nil : $0 }
+        text = session.attention.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+    }
+
+    init(code: String, detail: String? = nil, text: String? = nil) {
+        self.code = code
+        self.detail = detail
+        self.text = text
+    }
+
+    /// What Steam asks, for the launch screen's steps.
+    var question: String {
+        switch detail {
+        case "ShowEula": return "contrat de licence à accepter"
+        default: return "une réponse est attendue"
+        }
+    }
+
+    /// The headline: who waits.
+    var headline: String {
+        code == Self.steamWaitingUser ? "Steam attend une réponse sur le PC" : "Une réponse est attendue sur le PC"
+    }
+
+    /// The explanation: Sunlight's words, else ours.
+    var message: String {
+        if let text { return text }
+        let who = code == Self.steamWaitingUser ? "Steam attend" : "Le PC attend"
+        return "\(who) une réponse sur le PC : \(question). Affiche le stream pour répondre avec la manette, la souris ou le toucher."
     }
 }
 

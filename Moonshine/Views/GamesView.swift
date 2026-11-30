@@ -90,7 +90,8 @@ struct GamesView: View {
         case .installable: return visible.filter { !$0.isInstalled }
         case .favorites: return visible.filter { $0.remote?.favorite == true }
         case .running: return visible.filter { companion.isRunning($0) }
-        case .neverPlayed: return visible.filter { $0.isInstalled && store.lastPlayed($0) <= 0 }
+        // A play time without a date (played before Steam kept dates) counts as played.
+        case .neverPlayed: return visible.filter { $0.isInstalled && store.lastPlayed($0) <= 0 && ($0.remote?.playtimeMinutes ?? 0) <= 0 }
         case .hidden: return allGames.filter { $0.remote?.hidden == true }
         }
     }

@@ -29,6 +29,8 @@ final class LaunchCurtain: ObservableObject {
     @Published var detection: SunlightReadyDetection?
     /// Sunlight saw the game on screen: the stream is about to show.
     @Published var detected = false
+    /// What the launch waits for on the PC (Steam's licence agreement...).
+    @Published var attention: LaunchAttention?
     @Published private(set) var shownAt = Date()
 
     private var host: UIViewController?
@@ -75,6 +77,7 @@ final class LaunchCurtain: ObservableObject {
         readyReason = nil
         detection = nil
         detected = false
+        attention = nil
     }
 
     private func follow(_ launching: GameItem?) {
@@ -276,7 +279,21 @@ struct LaunchScreen: View {
                     stepRow(step, spin: elapsed)
                 }
             }
-            if let explanation = offerExplanation {
+            if let attention = curtain.attention, curtain.offer == .attention {
+                // Steam asks something on the PC: said loud, since the
+                // answer is a reveal away (the dialog is in the stream).
+                Label {
+                    Text(attention.message).fixedSize(horizontal: false, vertical: true)
+                } icon: {
+                    Image(systemName: "hand.raised.fill").foregroundStyle(Theme.attention)
+                }
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(Theme.text)
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.attention.opacity(0.16)))
+                .transition(.opacity)
+            } else if let explanation = offerExplanation {
                 // The wait is the user's call now: why, instead of the bar.
                 Text(explanation)
                     .font(.system(size: 13)).foregroundStyle(Theme.textDim)
@@ -360,7 +377,8 @@ struct LaunchScreen: View {
         }
         steps.append(Step(id: "connect", title: "Connexion à \(pcName)\(host?.activeAddress.map { " (\($0))" } ?? "")",
                           headline: "Connexion…"))
-        steps.append(Step(id: "start", title: "Lancement de \(item.name)",
+        let waiting = curtain.offer == .attention ? curtain.attention : nil
+        steps.append(Step(id: "start", title: waiting.map { "Lancement de \(item.name) : \($0.question)" } ?? "Lancement de \(item.name)",
                           headline: shortcut ? "Ouverture…" : "Lancement du jeu…"))
         if item.app == nil {
             steps.append(Step(id: "window", title: windowTitle(shortcut: shortcut), headline: "Presque prêt…"))
@@ -385,6 +403,9 @@ struct LaunchScreen: View {
         if let i = steps.firstIndex(where: { $0.id == "window" }) {
             if detected {
                 for j in steps.indices { steps[j].state = .done }
+            } else if curtain.offer == .attention, let s = steps.firstIndex(where: { $0.id == "start" }) {
+                // Steam took the launch and waits on the PC.
+                for j in steps.indices { steps[j].state = j < s ? .done : j == s ? .attention : .pending }
             } else if let offer = curtain.offer, offer != .noDetection {
                 for j in 0..<i { steps[j].state = .done }
                 steps[i].state = offer == .noAnswer ? .active : .attention
@@ -407,7 +428,7 @@ struct LaunchScreen: View {
         case .noAnswer?: return "En attente de Sunlight"
         case .noDetection?: return "Détection automatique indisponible"
         case .gameStopped?: return "Jeu arrêté sur le PC"
-        case nil: return shortcut ? "En attente de l'écran" : "En attente du jeu à l'écran"
+        case .attention?, nil: return shortcut ? "En attente de l'écran" : "En attente du jeu à l'écran"
         }
     }
 
@@ -416,6 +437,7 @@ struct LaunchScreen: View {
         case .notDetected?: return "Jeu non détecté"
         case .noAnswer?: return "Toujours en attente…"
         case .gameStopped?: return "Jeu arrêté"
+        case .attention?: return curtain.attention?.headline ?? "Réponse attendue sur le PC"
         case .noDetection?, nil: return nil
         }
     }
@@ -434,7 +456,7 @@ struct LaunchScreen: View {
             return "Mets à jour Sunlight sur le PC pour que le stream s'affiche tout seul quand le jeu est prêt."
         case .gameStopped?:
             return "Le jeu s'est arrêté avant d'être détecté."
-        case nil:
+        case .attention?, nil:
             return nil
         }
     }

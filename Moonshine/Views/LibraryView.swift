@@ -1306,11 +1306,12 @@ extension CompanionStore {
         return lastSessionLabel(item)
     }
 
-    /// "En cours", "Hier", "Jamais lancé": the last session only.
+    /// "En cours", "Hier", "Jamais lancé", "Date inconnue" (a play time
+    /// without a date): the last session only.
     func lastSessionLabel(_ item: GameItem) -> String {
         if isRunning(item) { return "En cours" }
         let t = store.lastPlayed(item)
-        guard t > 0 else { return "Jamais lancé" }
+        guard t > 0 else { return SunlightFormat.noLastSession(playtimeMinutes: item.remote?.playtimeMinutes) }
         let f = RelativeDateTimeFormatter()
         f.locale = Locale(identifier: "fr_FR")
         f.dateTimeStyle = .named

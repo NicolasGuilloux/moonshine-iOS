@@ -189,6 +189,13 @@ struct SunlightGame: Codable, Equatable, Identifiable {
     var sizeOnDisk: Int64?
     var installDir: String?
     var library: String?
+    /// `library` for people: the emulator folder's label ("Switch"), a
+    /// Steam library's label, else the path.
+    var libraryLabel: String?
+    /// `platform` for people ("Nintendo Switch").
+    var platformName: String?
+    /// The estimated download size, in bytes, of a game not installed.
+    var installSize: Int64?
     var lastPlayed: Date?
     var playtimeMinutes: Int64?
     var artwork: SunlightArtwork?
@@ -212,6 +219,9 @@ struct SunlightGame: Codable, Equatable, Identifiable {
         case favorite, hidden, activity
         case sizeOnDisk = "size_on_disk"
         case installDir = "install_dir"
+        case libraryLabel = "library_label"
+        case platformName = "platform_name"
+        case installSize = "install_size"
         case lastPlayed = "last_played"
         case playtimeMinutes = "playtime_minutes"
         case steamAppID = "steam_appid"
@@ -456,7 +466,8 @@ struct SunlightSession: Codable, Equatable {
     var provider: String
     var gameID: String
     var name: String?
-    /// starting, running, stopping, orphaned.
+    /// starting, running, stopping, orphaned; `ended` in game.stopped
+    /// (older servers keep the last live state there: `ended_at` tells).
     var state: String?
     var startedAt: Date?
     var endedAt: Date?
@@ -475,9 +486,17 @@ struct SunlightSession: Codable, Equatable {
     var readyReason: String? = nil
     /// The probes that decided it ("game_ready_probes").
     var detection: SunlightReadyDetection? = nil
+    /// The launch waits for an answer on the PC (game.attention): the code
+    /// (`steam_waiting_user`), Steam's step (`ShowEula`...) and a text in the
+    /// client's language. Cleared once answered or the game started.
+    var attentionCode: String? = nil
+    var attentionDetail: String? = nil
+    var attention: String? = nil
 
     enum CodingKeys: String, CodingKey {
-        case id, provider, name, state, ready, detection
+        case id, provider, name, state, ready, detection, attention
+        case attentionCode = "attention_code"
+        case attentionDetail = "attention_detail"
         case gameID = "game_id"
         case startedAt = "started_at"
         case endedAt = "ended_at"
@@ -490,7 +509,7 @@ struct SunlightSession: Codable, Equatable {
     }
 
     var key: SunlightGameKey { SunlightGameKey(provider: provider, id: gameID) }
-    var isLive: Bool { endedAt == nil && state != "stopped" }
+    var isLive: Bool { endedAt == nil && state != "stopped" && state != "ended" }
 }
 
 struct SunlightPendingLaunch: Codable, Equatable {

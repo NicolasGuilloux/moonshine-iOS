@@ -342,7 +342,7 @@ enum SunlightEvent: Equatable {
         case "marks.updated": return payload(SunlightMarks.self).map { .marksUpdated($0) } ?? .other(type: type)
         case "prompt.created": return payload(SunlightPromptCreated.self).map { .promptCreated($0.prompt) } ?? .other(type: type)
         case "prompt.closed": return payload(SunlightPromptClosed.self).map { .promptClosed($0) } ?? .other(type: type)
-        case "game.starting", "game.started", "game.stopping", "game.stopped":
+        case "game.starting", "game.started", "game.stopping", "game.stopped", "game.attention":
             return payload(SunlightSession.self).map { .session(type: type, $0) } ?? .other(type: type)
         case "game.ready": return payload(SunlightGameReady.self).map { .gameReady($0) } ?? .other(type: type)
         case "sunshine.status": return payload(SunlightSunshineStatus.self).map { .sunshineStatus($0) } ?? .other(type: type)

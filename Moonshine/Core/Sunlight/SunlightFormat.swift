@@ -32,6 +32,35 @@ enum SunlightFormat {
         return "\(text) \(units[unit])"
     }
 
+    /// Where a game is, for people: Sunlight's label of its library
+    /// (`library_label`: "Switch", "Games"), else the folder's name; an
+    /// installed game without a library shows its platform ("Nintendo
+    /// Switch"), else its provider.
+    static func location(_ game: SunlightGame, providerName: String?) -> String? {
+        if let label = game.libraryLabel?.trimmingCharacters(in: .whitespaces), !label.isEmpty { return label }
+        if let library = game.library, !library.isEmpty {
+            return library.split(separator: "/").last.map(String.init) ?? library
+        }
+        guard game.isInstalled else { return nil }
+        if let platform = game.platformName, !platform.isEmpty { return platform }
+        return game.platform?.uppercased() ?? providerName
+    }
+
+    /// A game's size: on disk, else the download's total, else for a game
+    /// not installed Sunlight's estimate (`install_size`), "≈ 1,1 Go".
+    static func size(_ game: SunlightGame, downloadTotal: Int64?) -> String? {
+        if let size = game.sizeOnDisk, size > 0 { return bytes(size) }
+        if let total = downloadTotal, total > 0 { return bytes(total) }
+        if !game.isInstalled, let estimate = game.installSize, estimate > 0 { return "≈ " + bytes(estimate) }
+        return nil
+    }
+
+    /// A game without a last session date: never played, or played before
+    /// Steam kept dates (a play time without `last_played`).
+    static func noLastSession(playtimeMinutes: Int64?) -> String {
+        (playtimeMinutes ?? 0) > 0 ? "Date inconnue" : "Jamais lancé"
+    }
+
     /// "31,5 Mo/s".
     static func speed(_ bytesPerSecond: Double) -> String {
         let units = ["o/s", "Ko/s", "Mo/s", "Go/s"]

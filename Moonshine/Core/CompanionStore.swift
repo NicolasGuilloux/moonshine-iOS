@@ -49,6 +49,9 @@ enum SunlightSessionSignal: Equatable {
     case ready(SunlightGameKey, reason: String?, detection: SunlightReadyDetection?)
     /// The ended session: why it ended (end_reason, error_code, error).
     case stopped(SunlightSession)
+    /// game.attention: the launch waits for an answer on the PC, or no
+    /// longer does (the session, with or without `attention_code`).
+    case attention(SunlightSession)
 }
 
 final class CompanionStore: ObservableObject {
@@ -767,6 +770,7 @@ final class CompanionStore: ObservableObject {
             switch type {
             case "game.started": sessionSignals.send(.started(session.key))
             case "game.stopped": sessionSignals.send(.stopped(session))
+            case "game.attention": sessionSignals.send(.attention(session))
             default: break
             }
         case .gameReady(let ready):

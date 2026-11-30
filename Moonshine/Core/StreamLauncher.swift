@@ -397,6 +397,7 @@ final class StreamLauncher {
             // Already reported before the stream view runs.
             if session.ready == true { reveal.gameReady(at: Date(), reason: session.readyReason, detection: session.detection) }
             else if session.state == "running" { reveal.gameStarted(at: Date()) }
+            else { reveal.attentionChanged(session) }
         }
         self.reveal = reveal
         revealStart = Date()
@@ -429,6 +430,7 @@ final class StreamLauncher {
                     case .ready(let k, let reason, let detection) where k == key:
                         self.reveal?.gameReady(at: now, reason: reason, detection: detection)
                     case .stopped(let session) where session.key == key: self.reveal?.gameEnded(session, at: now)
+                    case .attention(let session) where session.key == key: self.reveal?.attentionChanged(session)
                     default: return
                     }
                     self.trace("\(signal)")
@@ -456,6 +458,10 @@ final class StreamLauncher {
             guard self.generation == token, self.reveal != nil else { return }
             self.reveal?.polled(list, key: key, at: Date())
             guard let session = list?.last(where: { $0.key == key && $0.isLive }) else { self.checkReveal(); return }
+            if self.reveal?.attention != LaunchAttention(session: session) {
+                self.trace("polled: attention \(session.attentionCode ?? "cleared") \(session.attentionDetail ?? "")")
+                self.reveal?.attentionChanged(session)
+            }
             if session.ready == true {
                 if self.reveal?.readyAt == nil { self.trace("polled: ready (\(session.readyReason ?? "?"))") }
                 self.reveal?.gameReady(at: Date(), reason: session.readyReason, detection: session.detection)
@@ -477,6 +483,7 @@ final class StreamLauncher {
         if curtain.readyReason != reveal.readyReason { curtain.readyReason = reveal.readyReason }
         if curtain.detection != reveal.detection { curtain.detection = reveal.detection }
         if curtain.detected != reveal.detected { curtain.detected = reveal.detected }
+        if curtain.attention != reveal.attention { curtain.attention = reveal.attention }
         if reveal.shouldReveal(at: now) { revealStream() }
     }
 

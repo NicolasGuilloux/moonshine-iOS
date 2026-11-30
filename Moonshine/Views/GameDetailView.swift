@@ -161,10 +161,9 @@ struct GameDetailView: View {
         let genres = item.remote?.categories ?? details?.genres ?? []
         let list = actions
         return VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 6) {
-                if genres.isEmpty {
-                    genreChip("Genre").comingSoon()
-                } else {
+            // No categories (Spacewar, a custom game): no chips at all.
+            if !genres.isEmpty {
+                HStack(spacing: 6) {
                     ForEach(genres.prefix(3), id: \.self) { genreChip($0) }
                 }
             }
@@ -275,19 +274,13 @@ struct GameDetailView: View {
     /// The library folder's name ("SteamLibrary"), or the provider.
     private func libraryLabel(_ item: GameItem) -> String? {
         guard let remote = item.remote else { return nil }
-        if let library = remote.library, !library.isEmpty {
-            return library.split(separator: "/").last.map(String.init) ?? library
-        }
-        if !remote.isInstalled { return nil }
-        return remote.platform?.uppercased() ?? companion.providerName(remote.provider)
+        return SunlightFormat.location(remote, providerName: companion.providerName(remote.provider))
     }
 
     private func sizeLabel(_ item: GameItem) -> String? {
         guard let remote = item.remote else { return nil }
-        if let size = remote.sizeOnDisk, size > 0 { return SunlightFormat.bytes(size) }
         let progress = companion.download(for: item)?.progress ?? remote.progress
-        if let total = progress?.bytesTotal, total > 0 { return SunlightFormat.bytes(total) }
-        return nil
+        return SunlightFormat.size(remote, downloadTotal: progress?.bytesTotal)
     }
 
     /// "Hier · 1 h 30" with the length Sunlight measured.
