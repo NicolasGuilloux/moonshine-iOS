@@ -10,6 +10,7 @@
 #import "MainFrameViewController.h"
 #import "VideoDecoderRenderer.h"
 #import "StreamManager.h"
+#import "HttpResponse.h"
 #import "ControllerSupport.h"
 #import "DataManager.h"
 
@@ -500,6 +501,18 @@
 
 - (void) stageFailed:(const char*)stageName withError:(int)errorCode portTestFlags:(int)portTestFlags {
     Log(LOG_I, @"Stage %s failed: %d", stageName, errorCode);
+
+    void (^handler)(NSDictionary<NSString*, id>*) = self.launchFailureHandler;
+    if (handler) {
+        NSString* stage = [NSString stringWithUTF8String:stageName];
+        NSString* message = [NSString stringWithFormat:@"%s failed with error %d", stageName, errorCode];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [UIApplication sharedApplication].idleTimerDisabled = NO;
+            handler(@{@"step": @"connection", @"stage": stage, @"errorCode": @(errorCode), @"message": message});
+        });
+        [_streamMan stopStream];
+        return;
+    }
     
     unsigned int portTestResults = LiTestClientConnectivity(CONN_TEST_SERVER, 443, portTestFlags);
 
@@ -532,6 +545,26 @@
 
 - (void) launchFailed:(NSString*)message {
     Log(LOG_I, @"Launch failed: %@", message);
+
+    void (^handler)(NSDictionary<NSString*, id>*) = self.launchFailureHandler;
+    if (handler) {
+        NSMutableDictionary<NSString*, id>* failure = [NSMutableDictionary dictionary];
+        failure[@"step"] = _streamMan.failedRequest ?: @"launch";
+        failure[@"reason"] = _streamMan.failedReason ?: @"status";
+        if (message) failure[@"message"] = message;
+        HttpResponse* response = _streamMan.failedResponse;
+        if (response) {
+            failure[@"statusCode"] = @(response.statusCode);
+            if (response.statusMessage) failure[@"statusMessage"] = response.statusMessage;
+            failure[@"httpStatus"] = @(response.httpStatusCode);
+            if (response.data) failure[@"body"] = response.data;
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [UIApplication sharedApplication].idleTimerDisabled = NO;
+            handler(failure);
+        });
+        return;
+    }
     
     dispatch_async(dispatch_get_main_queue(), ^{
         // Allow the display to go to sleep now

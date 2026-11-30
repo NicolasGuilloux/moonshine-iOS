@@ -13,7 +13,7 @@
 @implementation HttpResponse {
     NSMutableDictionary* _elements;
 }
-@synthesize data, statusCode, statusMessage;
+@synthesize data, statusCode, statusMessage, httpStatusCode;
 
 - (void) populateWithData:(NSData*)xml {
     self.data = xml;

@@ -15,6 +15,27 @@ enum PairingState: Equatable {
     case failed(String)
 }
 
+/// An error popup (one per user action), or Sunshine's restart asked
+/// from the host's menu (`alert` nil).
+struct ErrorPopup: Identifiable {
+    let id = UUID()
+    var alert: MoonshineAlert?
+    /// The PC it is about: its Sunlight may restart Sunshine.
+    var hostID: String?
+    /// "Réessayer": the same action again.
+    var retry: (() -> Void)?
+    /// After Sunshine restarted: "Relancer <jeu>".
+    var relaunch: GameItem?
+}
+
+extension SunshineReply {
+    /// What Moonlight's HttpResponse (or AppListResponse) holds.
+    init(_ response: Response) {
+        let http = response.httpStatusCode ?? 0
+        self.init(statusCode: response.statusCode, statusMessage: response.statusMessage, httpStatus: http, body: response.data)
+    }
+}
+
 struct Toast: Identifiable, Equatable {
     let id = UUID()
     let text: String
@@ -29,6 +50,11 @@ final class HostStore: NSObject, ObservableObject {
     @Published private(set) var artVersion = 0
     @Published var pairing: PairingState = .idle
     @Published var toast: Toast?
+    /// The error popup shown now (ErrorSheet); one at a time.
+    @Published var popup: ErrorPopup?
+    /// Trouble seen by background refreshes (serverinfo, game list), per
+    /// host: a banner, never a popup. Cleared when the host answers again.
+    @Published private(set) var hostIssues: [String: MoonshineAlert] = [:]
     /// When the game list last came back from the PC.
     @Published private(set) var lastSync: Date?
     /// The game being launched, shown over the interface until the stream
@@ -172,9 +198,11 @@ final class HostStore: NSObject, ObservableObject {
     // MARK: Server info, pairing, game list
 
     /// Port of hostClicked: fetch server info, then pair or load the games.
-    func refresh(_ host: TemporaryHost, userInitiated: Bool) {
+    /// `force`: asks the PC even when discovery marked it offline (after a
+    /// bad reply, which marks it so, or Sunshine's restart).
+    func refresh(_ host: TemporaryHost, userInitiated: Bool, force: Bool = false) {
         if host.state == .online, host.pairState == .paired, !host.appList.isEmpty, userInitiated {
-            fetchGames(for: host)
+            fetchGames(for: host, userInitiated: true)
             return
         }
         if userInitiated { isLoadingGames = true }
@@ -184,7 +212,7 @@ final class HostStore: NSObject, ObservableObject {
                 sleep(1)
                 waited += 1
             }
-            guard host.state == .online else {
+            guard host.state == .online || (force && host.activeAddress != nil) else {
                 DispatchQueue.main.async {
                     self.isLoadingGames = false
                     self.objectWillChange.send()
@@ -198,17 +226,20 @@ final class HostStore: NSObject, ObservableObject {
                                                          fallbackError: 401, fallbackRequest: http.newHttpServerInfoRequest()))
             self.discovery?.resumeDiscovery(for: host)
             guard info.isStatusOk() else {
+                let reply = SunshineReply(info)
                 DispatchQueue.main.async {
                     self.isLoadingGames = false
                     host.state = .offline
                     self.objectWillChange.send()
-                    if userInitiated { self.show(info.statusMessage ?? "Connexion impossible", error: true) }
+                    self.failed(reply, request: "serverinfo", action: "Connexion à \(host.name)", host: host,
+                                userInitiated: userInitiated) { self.refresh(host, userInitiated: true, force: true) }
                 }
                 return
             }
             info.populateHost(host)
+            DispatchQueue.main.async { self.recovered(host) }
             if host.pairState == .paired {
-                self.fetchGames(for: host)
+                self.fetchGames(for: host, userInitiated: userInitiated)
             } else if userInitiated {
                 self.pair(host, http: http)
             } else {
@@ -230,6 +261,12 @@ final class HostStore: NSObject, ObservableObject {
         opQueue.addOperation(PairManager(manager: http, clientCert: clientCert, callback: self))
     }
 
+    /// The selected PC again (after Sunshine restarted, "Réessayer").
+    func refreshSelected(userInitiated: Bool = false) {
+        guard let host = selectedHost else { return }
+        refresh(host, userInitiated: userInitiated, force: true)
+    }
+
     func startPairing(_ host: TemporaryHost) {
         refresh(host, userInitiated: true)
     }
@@ -245,7 +282,8 @@ final class HostStore: NSObject, ObservableObject {
         games = sortedGames(host)
     }
 
-    private func fetchGames(for host: TemporaryHost) {
+    /// `userInitiated`: a failure is a popup, else a banner on the host.
+    private func fetchGames(for host: TemporaryHost, userInitiated: Bool = false) {
         DispatchQueue.main.async {
             if host.uuid == self.selectedHostID {
                 self.loadCachedGames(for: host)
@@ -259,9 +297,12 @@ final class HostStore: NSObject, ObservableObject {
             DispatchQueue.main.async {
                 self.isLoadingGames = false
                 guard let response, response.isStatusOk(), let list = response.getAppList() else {
-                    self.show(response?.statusMessage ?? "Impossible de récupérer la liste des jeux", error: true)
+                    let reply = response.map { SunshineReply($0) } ?? SunshineReply(statusCode: 0)
+                    self.failed(reply, request: "applist", action: "Liste des jeux", host: host,
+                                userInitiated: userInitiated) { self.fetchGames(for: host, userInitiated: true) }
                     return
                 }
+                self.recovered(host)
                 self.merge(list, into: host)
                 self.lastSync = Date()
                 if host.uuid == self.selectedHostID {
@@ -353,8 +394,10 @@ final class HostStore: NSObject, ObservableObject {
         BoxArtCache.shared.image(for: app)
     }
 
-    /// Port of the quit action. Calls back on the main thread.
-    func quit(_ app: TemporaryApp, completion: @escaping (Bool) -> Void) {
+    /// Port of the quit action. Calls back on the main thread. A failure
+    /// shows a popup; `retry` is its "Réessayer" (default: quit again).
+    func quit(_ app: TemporaryApp, action: String = "Quitter le jeu", retry: (() -> Void)? = nil,
+              completion: @escaping (Bool) -> Void) {
         guard let host = app.host else { completion(false); return }
         DispatchQueue.global(qos: .userInitiated).async {
             let http = HttpManager(host: host)!
@@ -362,11 +405,16 @@ final class HostStore: NSObject, ObservableObject {
             self.discovery?.pauseDiscovery(for: host)
             http.executeRequestSynchronously(HttpRequest(for: quit, with: http.newQuitAppRequest()))
             var ok = quit.statusCode == 200
+            var failure: (reply: SunshineReply, request: String)?
+            if !ok { failure = (SunshineReply(quit), "cancel") }
             if ok {
                 let info = ServerInfoResponse()
                 http.executeRequestSynchronously(HttpRequest(for: info, with: http.newServerInfoRequest(false),
                                                              fallbackError: 401, fallbackRequest: http.newHttpServerInfoRequest()))
-                if !info.isStatusOk() || (info.getStringTag("state") ?? "").hasSuffix("_SERVER_BUSY") {
+                if !info.isStatusOk() {
+                    ok = false
+                    failure = (SunshineReply(info), "serverinfo")
+                } else if (info.getStringTag("state") ?? "").hasSuffix("_SERVER_BUSY") {
                     ok = false
                 } else {
                     info.populateHost(host)
@@ -377,6 +425,11 @@ final class HostStore: NSObject, ObservableObject {
                 if ok {
                     host.currentGame = "0"
                     self.objectWillChange.send()
+                } else if let failure, MoonshineErrors.classify(failure.reply) != nil {
+                    // A reply Sunshine should not give (empty, broken, an
+                    // error status) or no answer at all.
+                    self.failed(failure.reply, request: failure.request, action: action, host: host, userInitiated: true,
+                                retry: retry ?? { self.quit(app, action: action) { _ in } })
                 } else {
                     self.show("Impossible de quitter le jeu. S'il a été lancé depuis un autre appareil, quitte-le depuis celui-ci.", error: true)
                 }
@@ -387,6 +440,11 @@ final class HostStore: NSObject, ObservableObject {
 
     #if DEBUG
     /// Screenshots and UI work without a PC (launch argument -MoonshineDemo).
+    /// -MoonshineError banner: a background refresh that went wrong.
+    func installDemoIssue(_ alert: MoonshineAlert, hostID: String) {
+        hostIssues[hostID] = alert
+    }
+
     func installDemo(_ demoHosts: [TemporaryHost], selected: TemporaryHost) {
         started = true
         hostSet = Dictionary(demoHosts.map { ($0.uuid, $0) }, uniquingKeysWith: { a, _ in a })
@@ -395,6 +453,52 @@ final class HostStore: NSObject, ObservableObject {
         loadCachedGames(for: selected)
     }
     #endif
+
+    // MARK: Errors
+
+    /// A failed Sunshine request: a popup when the user asked for it,
+    /// else a banner on the host until it answers again.
+    func failed(_ reply: SunshineReply, request: String, action: String, host: TemporaryHost,
+                userInitiated: Bool, retry: (() -> Void)?) {
+        guard let issue = MoonshineErrors.classify(reply) else { return }
+        let alert = MoonshineErrors.alert(issue, action: action, host: host.name,
+                                          details: MoonshineErrors.details(request: request, reply: reply))
+        if userInitiated {
+            present(alert, hostID: host.uuid, retry: retry)
+        } else if case .unreachable = issue {
+            // An unreachable PC shows as offline already.
+        } else {
+            hostIssues[host.uuid] = alert
+        }
+    }
+
+    /// The host answered: its banner goes.
+    func recovered(_ host: TemporaryHost) {
+        if hostIssues[host.uuid] != nil { hostIssues[host.uuid] = nil }
+    }
+
+    /// Shows the popup, unless one is up already (one per action).
+    func present(_ alert: MoonshineAlert, hostID: String?, retry: (() -> Void)? = nil, relaunch: GameItem? = nil) {
+        guard popup == nil else { return }
+        withAnimation(.easeInOut(duration: 0.2)) {
+            popup = ErrorPopup(alert: alert, hostID: hostID, retry: canRetry(alert) ? retry : nil, relaunch: relaunch)
+        }
+    }
+
+    private func canRetry(_ alert: MoonshineAlert) -> Bool { alert.canRetry }
+
+    /// "Redémarrer Sunshine" from the host's menu.
+    func presentRestart(hostID: String) {
+        guard popup == nil else { return }
+        withAnimation(.easeInOut(duration: 0.2)) { popup = ErrorPopup(alert: nil, hostID: hostID) }
+    }
+
+    func dismissPopup() {
+        withAnimation(.easeInOut(duration: 0.2)) { popup = nil }
+    }
+
+    /// The selected host's background trouble, for the banner.
+    var selectedHostIssue: MoonshineAlert? { selectedHostID.flatMap { hostIssues[$0] } }
 
     func show(_ text: String, error: Bool = false) {
         withAnimation { toast = Toast(text: text, isError: error) }
@@ -438,7 +542,7 @@ extension HostStore: PairCallback {
             self.pairingHost = nil
             self.discovery?.startDiscovery()
             self.show("\(host.name) est appairé")
-            self.fetchGames(for: host)
+            self.fetchGames(for: host, userInitiated: true)
         }
     }
 
@@ -456,7 +560,7 @@ extension HostStore: PairCallback {
             self.pairing = .idle
             self.pairingHost = nil
             self.discovery?.startDiscovery()
-            self.fetchGames(for: host)
+            self.fetchGames(for: host, userInitiated: true)
         }
     }
 }

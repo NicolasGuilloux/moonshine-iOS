@@ -19,6 +19,12 @@
 
 #include <Limelight.h>
 
+@interface StreamManager ()
+@property (atomic, readwrite) NSString* failedRequest;
+@property (atomic, readwrite) NSString* failedReason;
+@property (atomic, readwrite) HttpResponse* failedResponse;
+@end
+
 @implementation StreamManager {
     StreamConfiguration* _config;
 
@@ -51,16 +57,19 @@
     NSString* gfeVersion = [serverInfoResp getStringTag:@"GfeVersion"];
     NSString* serverState = [serverInfoResp getStringTag:@"state"];
     if (![serverInfoResp isStatusOk]) {
+        [self failed:@"serverinfo" reason:@"status" response:serverInfoResp];
         [_callbacks launchFailed:serverInfoResp.statusMessage];
         return;
     }
     else if (pairStatus == NULL || appversion == NULL || serverState == NULL) {
+        [self failed:@"serverinfo" reason:@"missing_tags" response:serverInfoResp];
         [_callbacks launchFailed:@"Failed to connect to PC"];
         return;
     }
     
     if (![pairStatus isEqualToString:@"1"]) {
         // Not paired
+        [self failed:@"serverinfo" reason:@"not_paired" response:serverInfoResp];
         [_callbacks launchFailed:@"Device not paired to PC"];
         return;
     }
@@ -71,6 +80,7 @@
         // We can't directly identify Pascal, but we can look for HEVC Main10 which was added in the same generation.
         NSString* codecSupport = [serverInfoResp getStringTag:@"ServerCodecModeSupport"];
         if (codecSupport == nil || !([codecSupport intValue] & 0x200)) {
+            [self failed:@"serverinfo" reason:@"other" response:serverInfoResp];
             [_callbacks launchFailed:@"Your host PC's GPU doesn't support streaming video resolutions over 4K."];
             return;
         }
@@ -106,6 +116,12 @@
     });
 }
 
+- (void) failed:(NSString*)request reason:(NSString*)reason response:(HttpResponse*)response {
+    self.failedRequest = request;
+    self.failedReason = reason;
+    self.failedResponse = response;
+}
+
 - (void) stopStream
 {
     [_connection terminate];
@@ -116,10 +132,12 @@
     [hMan executeRequestSynchronously:[HttpRequest requestForResponse:launchResp withUrlRequest:[hMan newLaunchOrResumeRequest:@"launch" config:_config]]];
     NSString *gameSession = [launchResp getStringTag:@"gamesession"];
     if (![launchResp isStatusOk]) {
+        [self failed:@"launch" reason:@"status" response:launchResp];
         [_callbacks launchFailed:launchResp.statusMessage];
         Log(LOG_E, @"Failed Launch Response: %@", launchResp.statusMessage);
         return FALSE;
     } else if (gameSession == NULL || [gameSession isEqualToString:@"0"]) {
+        [self failed:@"launch" reason:@"no_session" response:launchResp];
         [_callbacks launchFailed:@"Failed to launch app"];
         Log(LOG_E, @"Failed to parse game session");
         return FALSE;
@@ -134,10 +152,12 @@
     [hMan executeRequestSynchronously:[HttpRequest requestForResponse:resumeResp withUrlRequest:[hMan newLaunchOrResumeRequest:@"resume" config:_config]]];
     NSString* resume = [resumeResp getStringTag:@"resume"];
     if (![resumeResp isStatusOk]) {
+        [self failed:@"resume" reason:@"status" response:resumeResp];
         [_callbacks launchFailed:resumeResp.statusMessage];
         Log(LOG_E, @"Failed Resume Response: %@", resumeResp.statusMessage);
         return FALSE;
     } else if (resume == NULL || [resume isEqualToString:@"0"]) {
+        [self failed:@"resume" reason:@"no_session" response:resumeResp];
         [_callbacks launchFailed:@"Failed to resume app"];
         Log(LOG_E, @"Failed to parse resume response");
         return FALSE;

@@ -133,7 +133,7 @@ struct SunlightPairingMachine {
                 case "pair_not_found": phase = .failed(Self.notFoundMessage)
                 default: phase = .expired
                 }
-            case .transport:
+            case .transport, .timedOut:
                 transientFailures += 1
                 if transientFailures > Self.maxTransientFailures {
                     phase = .failed(error.errorDescription ?? "Sunlight ne répond plus")

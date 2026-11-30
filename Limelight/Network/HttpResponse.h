@@ -17,6 +17,11 @@ static NSString* TAG_STATUS_MESSAGE = @"status_message";
 @property (nonatomic) NSString* statusMessage;
 @property (nonatomic) NSData* data;
 
+@optional
+// Moonshine: the HTTP status of the answer (0 without one), so an empty or
+// broken body can be told apart from a network failure.
+@property (nonatomic) NSInteger httpStatusCode;
+
 @end
 
 @interface HttpResponse : NSObject <Response>

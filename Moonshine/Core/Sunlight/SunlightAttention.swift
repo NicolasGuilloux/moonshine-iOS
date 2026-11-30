@@ -64,6 +64,9 @@ struct SunlightNotice: Equatable, Identifiable {
         case prompt(id: String)
         /// The server says why the download waits (its `hint`).
         case waiting
+        /// Sunshine is broken or stopped on the PC (Sunlight's
+        /// `sunshine.status`), or answered a background refresh badly.
+        case sunshine(hostID: String, canRestart: Bool)
     }
 
     /// The game it is about; nil for a question about no game.
@@ -75,10 +78,19 @@ struct SunlightNotice: Equatable, Identifiable {
     var id: String {
         switch kind {
         case .prompt(let id): return "prompt:\(id)"
+        case .sunshine(let hostID, _): return "sunshine:\(hostID)"
         default: return "game:\(key.map(\.description) ?? "")"
         }
     }
-    var isAttention: Bool { if case .waiting = kind { return false } else { return true } }
+    /// About a download or a question (amber badge on Téléchargements).
+    var isAttention: Bool {
+        switch kind {
+        case .attention, .prompt: return true
+        case .waiting, .sunshine: return false
+        }
+    }
+    /// Shown in amber.
+    var isWarning: Bool { if case .waiting = kind { return false } else { return true } }
     var promptID: String? { if case .prompt(let id) = kind { return id } else { return nil } }
 }
 
@@ -122,7 +134,7 @@ extension SunlightDownloads {
             list.append(promptNotice(p, game: nil))
         }
         func rank(_ n: SunlightNotice) -> Int {
-            switch n.kind { case .attention: return 0; case .prompt: return 1; case .waiting: return 2 }
+            switch n.kind { case .sunshine: return -1; case .attention: return 0; case .prompt: return 1; case .waiting: return 2 }
         }
         return list.enumerated().sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }.map(\.element)
     }

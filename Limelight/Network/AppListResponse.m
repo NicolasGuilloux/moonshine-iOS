@@ -14,7 +14,7 @@
 @implementation AppListResponse {
     NSMutableSet* _appList;
 }
-@synthesize data, statusCode, statusMessage;
+@synthesize data, statusCode, statusMessage, httpStatusCode;
 
 static const char* TAG_APP = "App";
 static const char* TAG_APP_TITLE = "AppTitle";

@@ -302,6 +302,10 @@ enum SunlightEvent: Equatable {
     case session(type: String, SunlightSession)
     /// The game's window is up ("game_ready"): the stream can be shown.
     case gameReady(SunlightGameReady)
+    /// Sunshine's health changed ("sunshine_restart").
+    case sunshineStatus(SunlightSunshineStatus)
+    /// A restart of Sunshine ended, well or not.
+    case sunshineRestarted(SunlightSunshineRestarted)
     /// An event this client does not know, or could not read.
     case other(type: String)
 
@@ -341,6 +345,8 @@ enum SunlightEvent: Equatable {
         case "game.starting", "game.started", "game.stopping", "game.stopped":
             return payload(SunlightSession.self).map { .session(type: type, $0) } ?? .other(type: type)
         case "game.ready": return payload(SunlightGameReady.self).map { .gameReady($0) } ?? .other(type: type)
+        case "sunshine.status": return payload(SunlightSunshineStatus.self).map { .sunshineStatus($0) } ?? .other(type: type)
+        case "sunshine.restarted": return payload(SunlightSunshineRestarted.self).map { .sunshineRestarted($0) } ?? .other(type: type)
         default: return .other(type: type)
         }
     }

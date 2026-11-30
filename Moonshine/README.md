@@ -212,6 +212,40 @@ Tests of the client: `cd Moonshine && swift test` (the Sunshine-pairing
 tests start a fake TLS server with `/usr/bin/openssl` and `python3`, and
 skip without them).
 
+## Errors
+
+Every action the user starts ends in a result or a popup, never in an
+endless spinner. Sunshine's answers (serverinfo, applist, launch, resume,
+cancel) and Sunlight's are classified in `Core/Sunlight/MoonshineErrors.swift`:
+an empty, truncated or HTML body, a `status_code` other than 200, the HTTP
+status, a timeout, a refused connection, a certificate or pairing problem,
+Sunlight's error payloads, and a stream that fails to connect.
+
+- **The popup** (`Views/ErrorSheet.swift`) shows the action and the PC
+  ("Lancement de Hades · Mewenn"), a short French title, what to do,
+  "Détails" (the request, `status_code`, HTTP status, parse error and the
+  first bytes of the body), Réessayer when it can help, and OK. With a
+  controller: up/down, A, B for OK, Y for the details. A failed launch or
+  resume leaves the launch screen first; Moonlight's own alert is no
+  longer shown under it.
+- **Background refreshes** (discovery, applist) do not open a popup: the
+  host shows the problem in its status line and in a banner on Accueil,
+  which goes away once a refresh works again.
+- **Redémarrer Sunshine.** When Sunlight lists `sunshine_restart`,
+  `GET /v1/sunshine` gives Sunshine's state, shown in the PC's menu, with
+  a banner when it is `unhealthy`, `down` or `restarting`
+  (`sunshine.status`). The popup of a Sunshine error, and the PC's menu,
+  offer the restart: a confirmation, `POST /v1/sunshine/restart`, the
+  progress (`sunshine.restarted`, or `GET /v1/sunshine` polled), then the
+  PCs and games are refreshed and "Relancer <jeu>" is offered after a
+  failed launch. Never while this device streams; greyed with Sunlight's
+  `busy_reason` when `can_restart` is false.
+- Demo: `-MoonshineDemo -MoonshineSunlight -MoonshineError
+  empty|html|status|timeout|cert|notpaired|sunlight|stage|banner`, with
+  `-MoonshineSunshine ok|unhealthy|busy` (Sunshine's state, and the
+  restart offered), `-MoonshineRestartStep confirm|restarting|done` and
+  `-MoonshineErrorDetails` (the details open).
+
 ## Demo mode
 
 Debug builds accept `-MoonshineDemo` (fake PCs and games),

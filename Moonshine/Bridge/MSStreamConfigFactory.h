@@ -29,6 +29,14 @@ NS_ASSUME_NONNULL_BEGIN
              connected:(void (^)(void))connected
             firstFrame:(void (^)(void))firstFrame;
 
+/// Calls back on the main thread when the stream does not start: a failed
+/// serverinfo, launch or resume (with Sunshine's reply), or a failed
+/// connection stage. Moonlight's own alert is not shown then. Keys: step,
+/// reason, message, statusCode, statusMessage, httpStatus, body, stage,
+/// errorCode.
++ (void) observeFailure:(UIViewController*)controller
+                handler:(void (^)(NSDictionary<NSString*, id>* failure))handler;
+
 /// While YES, controller, mouse and keyboard input stays on the device.
 + (void) setInputSuppressed:(BOOL)suppressed onStream:(UIViewController*)controller;
 

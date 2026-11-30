@@ -112,6 +112,13 @@
     stream.firstFrameHandler = firstFrame;
 }
 
++ (void) observeFailure:(UIViewController*)controller
+                handler:(void (^)(NSDictionary<NSString*, id>* failure))handler {
+    if ([controller isKindOfClass:[StreamFrameViewController class]]) {
+        ((StreamFrameViewController*)controller).launchFailureHandler = handler;
+    }
+}
+
 + (void) setInputSuppressed:(BOOL)suppressed onStream:(UIViewController*)controller {
     if ([controller isKindOfClass:[StreamFrameViewController class]]) {
         ((StreamFrameViewController*)controller).inputSuppressed = suppressed;

@@ -65,6 +65,8 @@ enum SunlightError: Error, Equatable, LocalizedError {
     /// The server's certificate is not the pinned one.
     case pinMismatch
     case transport(String)
+    /// No answer in time (URLError.timedOut).
+    case timedOut
     case decoding(String)
 
     var code: String? {
@@ -113,6 +115,7 @@ enum SunlightError: Error, Equatable, LocalizedError {
             }
         case .pinMismatch: return "Le certificat de Sunlight a changé. Appaire de nouveau ce PC."
         case .transport(let message): return message
+        case .timedOut: return "Sunlight n'a pas répondu à temps."
         case .decoding: return "Réponse de Sunlight illisible."
         }
     }
@@ -216,8 +219,9 @@ final class SunlightClient {
     private let session: URLSession
     private let decoder = SunlightJSON.decoder()
 
+    /// `protocolClasses`: URLProtocol stubs, for tests.
     init(endpoint: SunlightEndpoint, fingerprint: String?, token: String?, identity: SunlightClientIdentity? = nil,
-         timeout: TimeInterval = 15) {
+         timeout: TimeInterval = 15, protocolClasses: [AnyClass]? = nil) {
         self.endpoint = endpoint
         self.token = token
         self.identity = identity
@@ -225,6 +229,7 @@ final class SunlightClient {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = timeout
         config.waitsForConnectivity = false
+        if let protocolClasses { config.protocolClasses = protocolClasses + (config.protocolClasses ?? []) }
         session = URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
     }
 
@@ -245,6 +250,8 @@ final class SunlightClient {
         var request = URLRequest(url: components.url!)
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        // Sunlight words its errors and hints in the device's language.
+        request.setValue(Self.acceptLanguage, forHTTPHeaderField: "Accept-Language")
         if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
         if let body {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -261,11 +268,20 @@ final class SunlightClient {
             (data, response) = try await session.data(for: request)
         } catch {
             if delegate.lastFailedPin { throw SunlightError.pinMismatch }
+            if (error as? URLError)?.code == .timedOut { throw SunlightError.timedOut }
             throw SunlightError.transport((error as NSError).localizedDescription)
         }
         guard let http = response as? HTTPURLResponse else { throw SunlightError.transport("Réponse invalide") }
         if let error = SunlightError(status: http.statusCode, body: data) { throw error }
         return data
+    }
+
+    /// "fr-FR, fr;q=0.9, en;q=0.8": the device's languages.
+    static var acceptLanguage: String {
+        let langs = Locale.preferredLanguages.prefix(4)
+        guard !langs.isEmpty else { return "fr" }
+        return langs.enumerated().map { i, l in i == 0 ? l : "\(l);q=\(String(format: "%.1f", 1 - Double(i) * 0.1))" }
+            .joined(separator: ", ")
     }
 
     func get<T: Decodable>(_ path: String, query: [URLQueryItem] = [], as type: T.Type = T.self) async throws -> T {
@@ -368,6 +384,16 @@ final class SunlightClient {
     /// "launch_options") is how long the PC waits for the stream.
     func launch(_ key: SunlightGameKey, timeoutSeconds: Int? = nil) async throws -> SunlightLaunchResponse {
         try await post(gamePath(key) + "/launch", body: timeoutSeconds.map { ["timeout_seconds": $0] })
+    }
+
+    /// Sunshine's health ("sunshine_restart").
+    func sunshineStatus() async throws -> SunlightSunshineStatus { try await get("v1/sunshine") }
+
+    /// Restarts Sunshine on the PC: 202 `{"state": "restarting"}`; 409
+    /// `sunshine_busy` or `sunshine_restarting`, 501 `not_supported`.
+    func restartSunshine() async throws -> SunlightSunshineStatus? {
+        let data = try await send(request("POST", "v1/sunshine/restart"))
+        return try? decoder.decode(SunlightSunshineStatus.self, from: data)
     }
 
     /// Drops a queued launch ("launch_options").

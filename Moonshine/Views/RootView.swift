@@ -42,14 +42,25 @@ struct RootView: View {
         .overlay {
             // A question of the PC's provider ("prompts"); one at a time.
             // The launch screen (LaunchScreen) sits above all of this.
-            if let prompt = companion.prompts.presented, store.launching == nil, store.switchRequest == nil {
+            if let prompt = companion.prompts.presented, store.launching == nil, store.switchRequest == nil, store.popup == nil {
                 PromptSheet(prompt: prompt)
                     .id(prompt.id)
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
                     .zIndex(70)
             }
         }
+        .overlay {
+            // What failed and what to do; above the questions, under the
+            // launch screen (which leaves first when a launch fails).
+            if let popup = store.popup, store.launching == nil {
+                ErrorSheet(popup: popup)
+                    .id(popup.id)
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                    .zIndex(80)
+            }
+        }
         .animation(.easeInOut(duration: 0.2), value: companion.prompts.presented?.id)
+        .animation(.easeInOut(duration: 0.2), value: store.popup?.id)
         .animation(.easeInOut(duration: 0.2), value: store.switchRequest?.item.id)
         .preferredColorScheme(.dark)
         .onChange(of: store.pairing) { _, state in

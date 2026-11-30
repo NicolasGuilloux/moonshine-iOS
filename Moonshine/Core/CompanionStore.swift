@@ -78,6 +78,14 @@ final class CompanionStore: ObservableObject {
     @Published private(set) var downloads: [SunlightGameKey: SunlightDownload] = [:]
     /// Downloads the PC waits on (install.attention), until they move on.
     @Published private(set) var attention = SunlightAttention()
+    /// Sunshine's health as Sunlight sees it ("sunshine_restart").
+    @Published private(set) var sunshine: SunlightSunshineStatus?
+    /// GET /v1/sunshine said 501: Sunlight finds no Sunshine to restart.
+    @Published private(set) var sunshineNotFound = false
+    /// "Redémarrer Sunshine", while it is asked or runs.
+    @Published private(set) var restartFlow = SunshineRestartFlow()
+    private var restartTimer: Timer?
+    private var lastRestartPoll: Date?
     @Published private(set) var sessions: [SunlightSession] = []
     @Published private(set) var capabilities: [String: SunlightCapabilities] = [:]
     @Published private(set) var providerNames: [String: String] = [:]
@@ -232,6 +240,8 @@ final class CompanionStore: ObservableObject {
         prompts.clear()
         downloads = [:]
         attention.clear()
+        sunshine = nil
+        sunshineNotFound = false
         sessions = []
         details = [:]
         system = nil
@@ -599,6 +609,8 @@ final class CompanionStore: ObservableObject {
                 prompts.clear()
                 downloads = [:]
                 attention.clear()
+                sunshine = nil
+                sunshineNotFound = false
                 status = .unpaired
                 rebuildItems()
                 store.show(sunshineRefused
@@ -643,6 +655,7 @@ final class CompanionStore: ObservableObject {
             self.downloads = Dictionary(active.map { ($0.key, $0) }, uniquingKeysWith: { _, b in b })
             attention.sync(self.downloads)
             if let sessions = try? await client.sessions().sessions { self.sessions = sessions }
+            refreshSunshine()
             system = try? await client.system()
             if supports("libraries") { libraries = try? await client.libraries() }
             if supports(SunlightShortcuts.feature) {
@@ -780,6 +793,14 @@ final class CompanionStore: ObservableObject {
             }
         case .promptCreated, .promptClosed:
             showPromptNote(prompts.handle(event, enabled: supports(SunlightPrompts.feature)))
+        case .sunshineStatus(let status):
+            sunshine = status
+            restartFlow.status(status)
+            if restartFlow.phase == .succeeded { restartSucceeded() }
+        case .sunshineRestarted(let result):
+            restartFlow.restarted(result)
+            if restartFlow.phase == .succeeded { restartSucceeded() }
+            refreshSunshine()
         case .launchRequested, .other:
             break
         }
@@ -1032,9 +1053,32 @@ final class CompanionStore: ObservableObject {
     /// The banner on Accueil, Téléchargements and the game pages: the PC
     /// waiting for a click, open questions, waits the server explains.
     var notices: [SunlightNotice] {
-        SunlightDownloads.notices(Array(downloads.values), attention: attention,
+        (hostNotice.map { [$0] } ?? []) + SunlightDownloads.notices(Array(downloads.values), attention: attention,
                                   prompts: supports(SunlightPrompts.feature) ? prompts.open : [],
                                   installed: { self.installed($0) })
+    }
+
+    /// Sunshine broken on the selected PC: Sunlight says so
+    /// (`sunshine.status`), or a background refresh got a bad reply.
+    var hostNotice: SunlightNotice? {
+        guard let hostID = store.selectedHostID else { return nil }
+        let pc = store.selectedHost?.name ?? "le PC"
+        let canRestart = canRestartSunshine
+        if let status = sunshine, status.isTrouble || status.state == .restarting {
+            let title = status.state == .restarting ? "Sunshine redémarre sur \(pc)"
+                : status.state == .down ? "Sunshine est arrêté sur \(pc)" : "Sunshine répond mal sur \(pc)"
+            let message = status.state == .restarting ? (status.reason ?? "Il revient dans quelques secondes.")
+                : status.reason ?? (canRestart ? "Touche pour le redémarrer." : "Redémarre Sunshine sur le PC.")
+            return SunlightNotice(key: nil, kind: .sunshine(hostID: hostID, canRestart: canRestart), title: title, message: message)
+        }
+        if let issue = store.selectedHostIssue {
+            // Background refreshes: the action, what went wrong, a tap for
+            // the details (and Sunshine's restart).
+            return SunlightNotice(key: nil, kind: .sunshine(hostID: hostID, canRestart: canRestart),
+                                  title: "Sunshine répond mal sur \(pc)",
+                                  message: (issue.action.map { "\($0) : " } ?? "") + issue.title + ". Touche pour les détails.")
+        }
+        return nil
     }
 
     func notice(for item: GameItem) -> SunlightNotice? {
@@ -1046,6 +1090,15 @@ final class CompanionStore: ObservableObject {
     func act(on notice: SunlightNotice) -> GameItem? {
         if let id = notice.promptID {
             reopenPrompt(id)
+            return nil
+        }
+        if case .sunshine(let hostID, _) = notice.kind {
+            // The details, with "Redémarrer Sunshine" when Sunlight can.
+            if let issue = store.hostIssues[hostID] {
+                store.present(issue, hostID: hostID, retry: { [weak self] in self?.store.refreshSelected(userInitiated: true) })
+            } else {
+                store.presentRestart(hostID: hostID)
+            }
             return nil
         }
         return notice.key.flatMap { key in items.first { $0.key == key } }
@@ -1116,7 +1169,9 @@ final class CompanionStore: ObservableObject {
                     // Steam: cancelling the update of an installed game would uninstall it.
                     self.store.show("Sur Steam, annuler cette mise à jour désinstallerait le jeu : laisse-la finir, ou désinstalle-le.", error: true)
                 } else {
-                    self.report(error)
+                    self.report(error, action: "Annulation de \(item.name)", request: "POST \(Self.path(key, "cancel"))") {
+                        self.cancel(item)
+                    }
                 }
             }
         }
@@ -1160,11 +1215,112 @@ final class CompanionStore: ObservableObject {
                 self.patch(key) { $0.running = false }
                 completion(true)
             } catch {
-                self.report(error)
+                self.report(error, action: "Arrêt de \(item.name)", request: "POST \(Self.path(key, "stop"))") {
+                    self.stop(item) { _ in }
+                }
                 completion(false)
             }
         }
     }
+
+    // MARK: Sunshine restart
+
+    /// Sunlight can restart Sunshine on the selected PC.
+    var canRestartSunshine: Bool { isConnected && supports(SunshineRestart.feature) && !sunshineNotFound }
+
+    /// Why "Redémarrer Sunshine" is greyed now, nil when it can be asked.
+    var restartBlocker: String? {
+        SunshineRestartFlow.blocker(status: sunshine, streaming: store.isStreaming)
+    }
+
+    func refreshSunshine() {
+        guard let client, supports(SunshineRestart.feature) else { sunshine = nil; return }
+        Task { @MainActor in
+            let status: SunlightSunshineStatus
+            do { status = try await client.sunshineStatus() } catch {
+                if self.client === client, SunshineRestart.unavailable(error) { self.sunshine = nil; self.sunshineNotFound = true }
+                return
+            }
+            guard self.client === client else { return }
+            self.sunshineNotFound = false
+            self.sunshine = status
+            self.restartFlow.status(status)
+            if self.restartFlow.phase == .succeeded { self.restartSucceeded() }
+        }
+    }
+
+    func askRestart() {
+        restartFlow.ask()
+        refreshSunshine()
+    }
+
+    func dismissRestart() {
+        restartFlow.dismiss()
+    }
+
+    /// "Redémarrer" in the confirmation. Never while this device streams.
+    func confirmRestart() {
+        guard let client, canRestartSunshine, !store.isStreaming, !restartFlow.isBusy else { return }
+        restartFlow.start()
+        lastRestartPoll = nil
+        startRestartTimer()
+        #if DEBUG
+        if demoRestart { finishDemoRestart(); return }
+        #endif
+        Task { @MainActor in
+            do {
+                if let status = try await client.restartSunshine() { self.sunshine = status }
+            } catch {
+                self.restartFlow.refused(error)
+            }
+            if !self.restartFlow.isBusy { self.stopRestartTimer() }
+        }
+    }
+
+    private func startRestartTimer() {
+        restartTimer?.invalidate()
+        restartTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            self.restartFlow.tick()
+            if self.restartFlow.shouldPoll(lastPoll: self.lastRestartPoll) {
+                // sunshine.restarted may be lost (events reconnecting).
+                self.lastRestartPoll = Date()
+                self.refreshSunshine()
+            }
+            if !self.restartFlow.isBusy { self.stopRestartTimer() }
+        }
+    }
+
+    private func stopRestartTimer() {
+        restartTimer?.invalidate()
+        restartTimer = nil
+    }
+
+    /// Sunshine is back: read the PC and its games again.
+    private func restartSucceeded() {
+        stopRestartTimer()
+        if store.popup == nil { store.show("Sunshine a redémarré sur \(store.selectedHost?.name ?? "le PC")") }
+        store.refreshSelected()
+    }
+
+    #if DEBUG
+    /// -MoonshineRestart: the restart answered locally.
+    var demoRestart = false
+    private func finishDemoRestart() {
+        sunshine = SunlightSunshineStatus(state: .restarting, canRestart: false)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+            self.sunshine = SunlightSunshineStatus(state: .ok)
+            self.restartFlow.restarted(SunlightSunshineRestarted(ok: true))
+            self.stopRestartTimer()
+        }
+    }
+
+    func installDemoSunshine(_ status: SunlightSunshineStatus) {
+        info?.features?.append(SunshineRestart.feature)
+        sunshine = status
+        demoRestart = true
+    }
+    #endif
 
     /// Queues the game on the PC; calls back with the Sunshine app to stream.
     /// How long the PC keeps a queued launch waiting for the stream
@@ -1210,9 +1366,55 @@ final class CompanionStore: ObservableObject {
                 if action == "uninstall" { self.patch(key) { $0.state = .uninstalling } }
                 self.scheduleRefresh(after: 1.5)
             } catch {
-                self.report(error)
+                self.report(error, action: Self.actionLabel(action, item.name), request: "POST \(Self.path(key, action))") {
+                    self.perform(item, action, success: success, call)
+                }
             }
         }
+    }
+
+    /// "Installation de Hades"...
+    static func actionLabel(_ action: String, _ name: String) -> String {
+        switch action {
+        case "install": return "Installation de \(name)"
+        case "uninstall": return "Désinstallation de \(name)"
+        case "pause": return "Pause de \(name)"
+        case "resume": return "Reprise du téléchargement de \(name)"
+        case "update": return "Mise à jour de \(name)"
+        default: return name
+        }
+    }
+
+    static func path(_ key: SunlightGameKey, _ action: String) -> String { "/v1/games/\(key.provider)/\(key.id)/\(action)" }
+
+    /// The popup for a failed Sunlight request.
+    func alert(for error: Error, action: String?, request: String) -> MoonshineAlert {
+        let text: String? = {
+            guard let error = error as? SunlightError else { return nil }
+            // The app's words for codes it knows; Sunlight's (localized)
+            // message otherwise.
+            if case .http(_, let code, let message) = error, let message, !message.isEmpty,
+               SunlightError.http(status: 0, code: code, message: nil).errorDescription == "Erreur de Sunlight" {
+                return message
+            }
+            return error.errorDescription
+        }()
+        return MoonshineErrors.alert(MoonshineErrors.classify(sunlight: error), action: action, host: store.selectedHost?.name ?? record?.name,
+                                     details: MoonshineErrors.details(request: request, sunlight: error), sunlightText: text)
+    }
+
+    /// A failed action the user asked for: a popup (with "Réessayer" when
+    /// it may help). A revoked token goes back to pairing.
+    private func report(_ error: Error, action: String, request: String, retry: (() -> Void)?) {
+        if case .unauthorized = error as? SunlightError, let hostID = connectedHostID {
+            failed(error, hostID: hostID)
+            return
+        }
+        if let error = error as? SunlightError, error.status == 404 || error.status == 405 {
+            store.show("Mets Sunlight à jour sur le PC pour cette action.", error: true)
+            return
+        }
+        store.present(alert(for: error, action: action, request: request), hostID: hostID, retry: retry)
     }
 
     private func report(_ error: Error) {
@@ -1374,6 +1576,8 @@ final class CompanionStore: ObservableObject {
         self.shortcuts = shortcuts
         self.downloads = Dictionary(downloads.map { ($0.key, $0) }, uniquingKeysWith: { _, b in b })
         attention.clear()
+        sunshine = nil
+        sunshineNotFound = false
         self.capabilities = capabilities
         providerNames = ["steam": "Steam", "lichii": "Lichii"]
         self.details = details

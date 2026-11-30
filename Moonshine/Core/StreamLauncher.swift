@@ -240,7 +240,11 @@ final class StreamLauncher {
                 self.startStream(item, bitrateKbps: bitrateKbps, resume: false)
             case .failure(let error):
                 self.store.launching = nil
-                self.store.show((error as? LocalizedError)?.errorDescription ?? "Lancement impossible", error: true)
+                if case .unauthorized? = error as? SunlightError { return } // back to pairing
+                let request = item.key.map { "POST " + CompanionStore.path($0, "launch") } ?? "POST launch"
+                self.store.present(self.companion.alert(for: error, action: "Lancement de \(item.name)", request: request),
+                                   hostID: item.hostID, retry: { [weak self] in self?.launch(item, bitrateKbps: bitrateKbps) },
+                                   relaunch: item)
             }
         }
     }
@@ -252,7 +256,8 @@ final class StreamLauncher {
         guard let app = streamApp(for: item) else { return }
         store.launching = item
         store.closingName = name
-        store.quit(app) { [weak self] ok in
+        store.quit(app, action: "Fermeture de \(name)",
+                   retry: { [weak self] in self?.launch(item, bitrateKbps: bitrateKbps) }) { [weak self] ok in
             guard let self, self.generation == token, self.store.launching == item else { return }
             self.store.closingName = nil
             guard ok else { self.store.launching = nil; return }
@@ -282,6 +287,9 @@ final class StreamLauncher {
         companion.streamWillStart()
         let token = generation
         watchReveal(item, controller: controller, resume: resume, token: token)
+        MSStreamConfigFactory.observeFailure(controller) { [weak self] failure in
+            self?.streamFailed(item, StreamFailure(objc: failure), host: host, bitrateKbps: bitrateKbps, token: token)
+        }
 
         navigation.onReturnToRoot = { [weak self] in self?.streamEnded() }
         navigation.landscapeOnly = true
@@ -306,6 +314,31 @@ final class StreamLauncher {
             scene?.requestGeometryUpdate(.iOS(interfaceOrientations: .landscape))
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { push(false) }
         }
+    }
+
+    /// Sunshine refused the launch or resume (or answered nothing usable),
+    /// or the connection failed: the launch screen leaves, a popup says
+    /// why. Never a launch screen that waits forever.
+    private func streamFailed(_ item: GameItem, _ failure: StreamFailure, host: TemporaryHost, bitrateKbps: Int?, token: Int) {
+        guard generation == token else { return }
+        trace("failed: \(failure.step) \(failure.reason)")
+        generation += 1
+        stopRevealWatch()
+        let alert = MoonshineErrors.alert(failure, game: item.name, host: host.name)
+        if let controller = streamController, controller.parent != nil {
+            let end = { MSStreamConfigFactory.endStream(controller) }
+            // Popping during the push animation would be lost.
+            if let coordinator = navigation?.transitionCoordinator {
+                coordinator.animate(alongsideTransition: nil) { _ in end() }
+            } else {
+                end()
+            }
+        } else {
+            // Not pushed yet (rotating): the push sees the new generation.
+            store.launching = nil
+        }
+        store.present(alert, hostID: item.hostID, retry: { [weak self] in self?.launch(item, bitrateKbps: bitrateKbps) },
+                      relaunch: item)
     }
 
     /// Back to the menus: the stream ended, failed, or was cancelled.

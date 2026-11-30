@@ -62,7 +62,7 @@ struct PadHandler: ViewModifier {
             // The launch screen, the switch prompt and Sunlight's questions
             // take the controller.
             if router.top == route, store.launching == nil, store.switchRequest == nil,
-               companion.prompts.presented == nil { handle(button) }
+               companion.prompts.presented == nil, store.popup == nil { handle(button) }
         }
     }
 }

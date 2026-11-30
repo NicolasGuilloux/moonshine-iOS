@@ -118,6 +118,7 @@
 
     __block NSData* requestResp = nil;
     __block NSError* respError = nil;
+    __block NSInteger httpStatus = 0;
     __block dispatch_semaphore_t requestLock = dispatch_semaphore_create(0);
     
     Log(LOG_D, @"Making Request: %@", request);
@@ -130,6 +131,9 @@
         }
         else {
             Log(LOG_D, @"Received response: %@", response);
+            if ([response isKindOfClass:[NSHTTPURLResponse class]]) {
+                httpStatus = ((NSHTTPURLResponse*)response).statusCode;
+            }
 
             if (data != NULL) {
                 Log(LOG_D, @"\n\nReceived data: %@\n\n", [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding]);
@@ -147,6 +151,10 @@
     dispatch_semaphore_wait(requestLock, DISPATCH_TIME_FOREVER);
     [urlSession invalidateAndCancel];
     
+    if (request.response && [request.response respondsToSelector:@selector(setHttpStatusCode:)]) {
+        request.response.httpStatusCode = httpStatus;
+    }
+
     if (!respError && request.response) {
         [request.response populateWithData:requestResp];
         
@@ -172,6 +180,12 @@
             request.fallbackError = 0;
             request.fallbackRequest = NULL;
             [self executeRequestSynchronously:request];
+        }
+        else if (request.response) {
+            // Moonshine: without a fallback the reply stayed blank (status
+            // 0, no message), which reads as nothing at all.
+            request.response.statusCode = [respError code];
+            request.response.statusMessage = [respError localizedDescription];
         }
     }
     else if (respError && request.response) {

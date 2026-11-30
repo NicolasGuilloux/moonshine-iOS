@@ -68,6 +68,7 @@ import SwiftUI
             DemoData.install(in: store)
             if arguments.contains("-MoonshineSunlight") { DemoData.installSunlight(in: companion) }
             DemoData.openRoute(from: arguments, in: router)
+            DemoData.showErrors(from: arguments, store: store, companion: companion)
             // Demo PCs with a real Sunlight (discovery, pairing, library):
             // run it with a sunshine_state.json whose uniqueid is "demo-1".
             if arguments.contains("-MoonshineSunlightLive") {

@@ -28,6 +28,12 @@
 // Moonshine: while YES, controller, mouse and keyboard input stays on the
 // device (the launch screen covers the stream).
 @property (nonatomic) BOOL inputSuppressed;
+// Moonshine: when set, a launch failure (serverinfo, launch, resume) or a
+// failed connection stage is handed over on the main thread instead of
+// Moonlight's alert, which the launch screen would cover. Keys: step
+// (serverinfo, launch, resume, connection), reason, message, statusCode,
+// statusMessage, httpStatus, body, stage, errorCode.
+@property (nonatomic, copy) void (^launchFailureHandler)(NSDictionary<NSString*, id>* failure);
 
 -(void)updatePreferredDisplayMode:(BOOL)streamActive;
 -(void)returnToMainFrame;

@@ -52,10 +52,11 @@ struct NoticeRow: View {
         case .attention: return "exclamationmark.triangle.fill"
         case .prompt: return "questionmark.bubble.fill"
         case .waiting: return "hourglass"
+        case .sunshine: return "exclamationmark.octagon.fill"
         }
     }
 
-    private var color: Color { notice.isAttention ? Theme.attention : Theme.tealLight }
+    private var color: Color { notice.isWarning ? Theme.attention : Theme.tealLight }
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -67,7 +68,7 @@ struct NoticeRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(notice.title)
                     .font(.system(size: 14.5, weight: .bold))
-                    .foregroundStyle(notice.isAttention ? Theme.attention : Theme.text)
+                    .foregroundStyle(notice.isWarning ? Theme.attention : Theme.text)
                     .lineLimit(1)
                 Text(notice.message)
                     .font(.system(size: 13))
@@ -90,12 +91,12 @@ struct NoticeRow: View {
             let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
             ZStack {
                 shape.fill(.ultraThinMaterial)
-                shape.fill(color.opacity(notice.isAttention ? 0.16 : 0.08))
+                shape.fill(color.opacity(notice.isWarning ? 0.16 : 0.08))
             }
             .environment(\.colorScheme, .dark)
         }
         .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
-            .strokeBorder(color.opacity(notice.isAttention ? 0.55 : 0.25), lineWidth: 1))
+            .strokeBorder(color.opacity(notice.isWarning ? 0.55 : 0.25), lineWidth: 1))
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)

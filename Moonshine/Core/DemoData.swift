@@ -157,6 +157,86 @@ enum DemoData {
         }
     }
 
+    /// -MoonshineSunshine unhealthy|ok|busy (with -MoonshineSunlight): what
+    /// Sunlight says of Sunshine ("sunshine_restart"), restarts answered
+    /// locally. -MoonshineError empty|html|status|timeout|cert|notpaired|
+    /// sunlight|stage|banner: the popup (or banner) for that failure;
+    /// -MoonshineRestartStep confirm|restarting|done drives the restart.
+    static func showErrors(from arguments: [String], store: HostStore, companion: CompanionStore) {
+        func value(_ flag: String) -> String? {
+            guard let i = arguments.firstIndex(of: flag), i + 1 < arguments.count else { return nil }
+            return arguments[i + 1]
+        }
+        if let state = value("-MoonshineSunshine") {
+            switch state {
+            case "unhealthy":
+                companion.installDemoSunshine(SunlightSunshineStatus(
+                    state: .unhealthy, reason: "Sunshine renvoie des réponses vides depuis 15:50 (exception interne).",
+                    reasonCode: "empty_replies", canRestart: true))
+            case "busy":
+                companion.installDemoSunshine(SunlightSunshineStatus(
+                    state: .unhealthy, reason: "Sunshine renvoie des réponses vides.", canRestart: false,
+                    busyReason: "un stream est en cours depuis l'iPad du salon.", busyCode: "streaming"))
+            default:
+                companion.installDemoSunshine(SunlightSunshineStatus(state: .ok, reason: "Sunshine répond.", canRestart: true))
+            }
+        }
+        guard let kind = value("-MoonshineError") else { return }
+        let host = store.selectedHost
+        let pc = host?.name ?? "Tour Gaming"
+        let game = store.games.first.map { GameItem(app: $0) }
+        let name = game?.name ?? "Hades II"
+        let alert: MoonshineAlert
+        switch kind {
+        case "html":
+            let reply = SunshineReply(statusCode: 0, httpStatus: 502,
+                                      body: Data("<!DOCTYPE html><html><head><title>502 Bad Gateway</title></head><body>nginx</body></html>".utf8))
+            alert = MoonshineErrors.alert(MoonshineErrors.classify(reply)!, action: "Liste des jeux", host: pc,
+                                          details: MoonshineErrors.details(request: "applist", reply: reply))
+        case "status":
+            let message = "Failed to initialize video capture/encoding. Is a display connected and turned on?"
+            let reply = SunshineReply(statusCode: 503, statusMessage: message, httpStatus: 200,
+                                      body: Data("<root status_code=\"503\" status_message=\"\(message)\"/>".utf8))
+            alert = MoonshineErrors.alert(StreamFailure(step: .launch, reply: reply, message: message), game: name, host: pc)
+        case "timeout":
+            alert = MoonshineErrors.alert(StreamFailure(step: .serverInfo, reply: SunshineReply(statusCode: -1001, statusMessage: "The request timed out.")),
+                                          game: name, host: pc)
+        case "cert":
+            let reply = SunshineReply(statusCode: -1202, statusMessage: "The certificate for this server is invalid.")
+            alert = MoonshineErrors.alert(MoonshineErrors.classify(reply)!, action: "Connexion à \(pc)", host: pc,
+                                          details: MoonshineErrors.details(request: "serverinfo", reply: reply))
+        case "notpaired":
+            alert = MoonshineErrors.alert(StreamFailure(step: .serverInfo, reason: .notPaired, reply: SunshineReply(statusCode: 200)),
+                                          game: name, host: pc)
+        case "sunlight":
+            let error = SunlightError.http(status: 503, code: "provider_unavailable", message: "Steam ne répond pas sur le PC.")
+            alert = companion.alert(for: error, action: "Lancement de Celeste", request: "POST /v1/games/steam/504230/launch")
+        case "stage":
+            alert = MoonshineErrors.alert(StreamFailure(step: .connection(stage: "RTSP handshake", code: 60),
+                                                        message: "RTSP handshake failed with error 60"), game: name, host: pc)
+        default:
+            // Mewenn, 15:50: launch answered with an empty body.
+            let reply = SunshineReply(statusCode: 0, httpStatus: 200, body: Data())
+            alert = MoonshineErrors.alert(StreamFailure(step: .launch, reply: reply), game: name, host: pc)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+            if kind == "banner" {
+                var background = alert
+                background.action = "Liste des jeux"
+                store.installDemoIssue(background, hostID: host?.uuid ?? "demo-1")
+                return
+            }
+            store.present(alert, hostID: host?.uuid, retry: { store.show("Réessai") }, relaunch: game)
+            switch value("-MoonshineRestartStep") {
+            case "confirm": companion.askRestart()
+            case "restarting", "done":
+                companion.askRestart()
+                companion.confirmRestart()
+            default: break
+            }
+        }
+    }
+
     /// -MoonshineRoute game|hosts|addHost|settings|bitrate|pairing opens a screen.
     static func openRoute(from arguments: [String], in router: Router) {
         guard let i = arguments.firstIndex(of: "-MoonshineRoute"), i + 1 < arguments.count else { return }

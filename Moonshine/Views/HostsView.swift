@@ -13,8 +13,11 @@ struct HostsView: View {
     @SwiftUI.State private var focus = 0
     @SwiftUI.State private var confirmRemove: String?
 
-    /// Hosts, then the "add" row.
-    private var count: Int { store.hosts.count + 1 }
+    /// Hosts, "Redémarrer Sunshine" (when the PC's Sunlight can), then "add".
+    private var count: Int { store.hosts.count + (showsRestart ? 1 : 0) + 1 }
+    private var showsRestart: Bool { companion.canRestartSunshine && store.selectedHost != nil }
+    private var restartIndex: Int? { showsRestart ? store.hosts.count : nil }
+    private var addIndex: Int { store.hosts.count + (showsRestart ? 1 : 0) }
 
     var body: some View {
         ZStack {
@@ -29,9 +32,10 @@ struct HostsView: View {
                                     .id(index)
                                     .onTapGesture { focus = index; choose(host) }
                             }
+                            if let index = restartIndex { restartRow(focused: focus == index).id(index) }
                             MenuRow(symbol: "plus.circle.fill", title: "Ajouter un PC",
-                                    subtitle: "Avec son adresse IP ou son nom", focused: focus == store.hosts.count)
-                                .id(store.hosts.count)
+                                    subtitle: "Avec son adresse IP ou son nom", focused: focus == addIndex)
+                                .id(addIndex)
                                 .onTapGesture { router.push(.addHost) }
                         }
                         .padding(.vertical, 6)
@@ -60,6 +64,26 @@ struct HostsView: View {
         }
     }
 
+    /// Sunshine's state on the selected PC, as its Sunlight reports it.
+    private func restartRow(focused: Bool) -> some View {
+        let pc = store.selectedHost?.name ?? "le PC"
+        let status = companion.sunshine
+        var subtitle = "Sunshine : " + (status?.label.lowercased() ?? "état inconnu")
+        if let reason = status?.reason, status?.state != .ok { subtitle += " · \(reason)" }
+        let trouble = status?.isTrouble == true || store.selectedHostIssue != nil
+        return MenuRow(symbol: "arrow.clockwise.circle.fill", title: "Redémarrer Sunshine sur \(pc)",
+                       subtitle: subtitle, focused: focused) {
+            Circle().fill(status?.state == .restarting ? Theme.textDim : trouble ? Theme.attention : Theme.online)
+                .frame(width: 10, height: 10)
+        }
+        .onTapGesture { restart() }
+    }
+
+    private func restart() {
+        guard let id = store.selectedHostID else { return }
+        store.presentRestart(hostID: id)
+    }
+
     private func status(_ host: TemporaryHost) -> String {
         var parts: [String] = []
         switch host.state {
@@ -73,6 +97,7 @@ struct HostsView: View {
         if let address = host.activeAddress { parts.append(address) }
         if let record = companion.records[host.uuid] { parts.append(record.paired ? "Sunlight" : "Sunlight à appairer") }
         if let game = store.runningGame(on: host)?.name { parts.append("joue à \(game)") }
+        if let issue = store.hostIssues[host.uuid] { parts.append(issue.title) }
         return parts.joined(separator: " · ")
     }
 
@@ -97,7 +122,9 @@ struct HostsView: View {
         case .down: focus = step(focus, by: 1, count: count)
         case .b: router.pop()
         case .a:
-            if focus < store.hosts.count { choose(store.hosts[focus]) } else { router.push(.addHost) }
+            if focus < store.hosts.count { choose(store.hosts[focus]) }
+            else if focus == restartIndex { restart() }
+            else { router.push(.addHost) }
         case .x:
             if focus < store.hosts.count { store.wake(store.hosts[focus]) }
         case .y:
