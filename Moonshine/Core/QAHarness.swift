@@ -74,9 +74,13 @@ final class QAHarness {
         }
         switch command {
         case "back":
-            if router.stack.isEmpty, let navigation, navigation.viewControllers.count > 1 {
-                navigation.popViewController(animated: true)
+            // The stream: disconnects as the edge swipe does (the game keeps
+            // running on the PC). Else the menus' back.
+            if let navigation, navigation.viewControllers.count > 1, let top = navigation.topViewController {
+                Self.log("back: ends the stream (\(type(of: top)))")
+                MSStreamConfigFactory.endStream(top)
             } else {
+                Self.log("back: menus (\(navigation?.viewControllers.count ?? -1) controllers)")
                 router.pop()
             }
         case "landscape", "portrait":
