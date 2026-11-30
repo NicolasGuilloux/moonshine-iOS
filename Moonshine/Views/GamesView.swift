@@ -249,6 +249,8 @@ struct GamesView: View {
             .padding(.vertical, 6)
         }
         .scrollIndicators(.hidden)
+        // The focused chip's glow spills past the row.
+        .scrollClipDisabled()
     }
 
     private func chip(_ item: GameFilter) -> some View {
@@ -295,6 +297,7 @@ struct GamesView: View {
                 .padding(.vertical, 5)
             }
             .scrollIndicators(.hidden)
+            .scrollClipDisabled()
             .onChange(of: focus) { _, new in
                 if let new, labels.contains(where: { focusFor($0) == new }) || new == focusFor(nil) {
                     let id: String

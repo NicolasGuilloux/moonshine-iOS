@@ -325,6 +325,8 @@ struct LibraryView: View {
                                         .padding(.vertical, 12)
                                     }
                                     .scrollIndicators(.hidden)
+                                    // The focused cover's glow spills past the row.
+                                    .scrollClipDisabled()
                                 }
                                 if !shelf.isEmpty {
                                     SectionHeader(title: "Installés", detail: gamesCount(shelf.count)) {
