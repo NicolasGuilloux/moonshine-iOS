@@ -46,7 +46,7 @@ enum CompanionStatus: Equatable {
 /// A game's session moved on (events), for the launch screen.
 enum SunlightSessionSignal: Equatable {
     case started(SunlightGameKey)
-    case ready(SunlightGameKey, reason: String?)
+    case ready(SunlightGameKey, reason: String?, detection: SunlightReadyDetection?)
     case stopped(SunlightGameKey)
 }
 
@@ -744,7 +744,7 @@ final class CompanionStore: ObservableObject {
                 sessions[i].ready = true
                 sessions[i].readyReason = ready.reason
             }
-            sessionSignals.send(.ready(ready.key, reason: ready.reason))
+            sessionSignals.send(.ready(ready.key, reason: ready.reason, detection: ready.detection))
         case .activityUpdated(let update):
             patch(update.key) { game in
                 game.activity = update.activity

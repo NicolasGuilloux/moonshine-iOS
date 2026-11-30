@@ -363,7 +363,8 @@ final class StreamLauncher {
                     let now = Date()
                     switch signal {
                     case .started(let k) where k == key: self.reveal?.gameStarted(at: now)
-                    case .ready(let k, let reason) where k == key: self.reveal?.gameReady(at: now, reason: reason)
+                    case .ready(let k, let reason, let detection) where k == key:
+                        self.reveal?.gameReady(at: now, reason: reason, detection: detection)
                     case .stopped(let k) where k == key: self.reveal?.gameStopped(at: now)
                     default: return
                     }
@@ -402,9 +403,23 @@ final class StreamLauncher {
     }
 
     private func checkReveal() {
-        guard let reveal else { return }
-        if curtain?.phase != reveal.phase { curtain?.phase = reveal.phase }
-        if reveal.shouldReveal(at: Date()) { revealStream() }
+        guard let reveal, let curtain else { return }
+        let now = Date()
+        if curtain.phase != reveal.phase { curtain.phase = reveal.phase }
+        let offer = reveal.offer(at: now)
+        if curtain.offer != offer { curtain.offer = offer; if let offer { trace("offers the stream (\(offer))") } }
+        if curtain.readyReason != reveal.readyReason { curtain.readyReason = reveal.readyReason }
+        if curtain.detection != reveal.detection { curtain.detection = reveal.detection }
+        if curtain.detected != reveal.detected { curtain.detected = reveal.detected }
+        if reveal.shouldReveal(at: now) { revealStream() }
+    }
+
+    /// "Afficher le stream" (or A) on the launch screen: offered when
+    /// Sunlight cannot tell that the game is on screen.
+    func showStreamNow() {
+        guard let controller = streamController, controller.parent != nil, reveal?.firstFrameAt != nil else { return }
+        trace("shown on request")
+        revealStream()
     }
 
     /// The game is ready: input goes to the stream, the controllers leave

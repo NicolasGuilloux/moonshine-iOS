@@ -173,6 +173,31 @@ struct LibraryView: View {
             }
             if args.contains("-MoonshineLaunch") {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 3) { store.launching = heroGame }
+                // -MoonshineOffer notDetected|noAnswer|noDetection|gameStopped|detected:<probe>:
+                // the launch screen in that state (nothing is launched).
+                if let i = args.firstIndex(of: "-MoonshineOffer"), i + 1 < args.count {
+                    let value = args[i + 1]
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) {
+                        guard let curtain = launcher?.curtain else { return }
+                        curtain.phase = .finishing
+                        if value.hasPrefix("detected:") {
+                            let probe = String(value.dropFirst("detected:".count))
+                            curtain.readyReason = probe
+                            curtain.detection = SunlightReadyDetection(matched: probe, tried: ["fullscreen", probe])
+                            curtain.detected = true
+                            return
+                        }
+                        switch value {
+                        case "notDetected":
+                            curtain.readyReason = StreamReveal.timeoutReason
+                            curtain.detection = SunlightReadyDetection(tried: ["fullscreen", "window", "image"])
+                            curtain.offer = .notDetected
+                        case "noAnswer": curtain.offer = .noAnswer
+                        case "gameStopped": curtain.offer = .gameStopped
+                        default: curtain.offer = .noDetection
+                        }
+                    }
+                }
             }
             // -MoonshinePlay: really launches the hero's game (or, with
             // `desktop`, the Desktop button), to review the launch screen

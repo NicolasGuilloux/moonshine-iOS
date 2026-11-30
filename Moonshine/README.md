@@ -51,19 +51,28 @@ input (controller, mouse, keyboard, touches): the controller drives the
 launch screen, and Annuler disconnects, as the edge swipe does (the game
 keeps running on the PC).
 
-When the stream is shown (`StreamReveal`; every delay is in
-`StreamReveal.Timing`):
+When the stream is shown (`StreamReveal`; the remaining delays are in
+`StreamReveal.Timing`). A Sunlight game is never shown after a fixed
+time: only when Sunlight detects it on screen, or when the user asks.
 
 - Sunshine apps, Sunlight's Desktop shortcut and a game already running:
   0.3 s after the first frame.
 - A Sunlight game, with a Sunlight that lists `game_ready`: on
-  `game.ready` (any reason), or a session from `GET /v1/sessions` with
-  `ready` (polled every 2 s); at most 50 s after the first frame.
-- With an older Sunlight: 18 s after `game.started` (or after the first
-  frame, if it came first), at most 25 s after the first frame. Sunlight
-  reports the game's process, not its window: live, an emulator was full
-  screen ~17 s after its `game.started`.
-- A game that stops before it is ready shows the stream at once.
+  `game.ready`, or a session from `GET /v1/sessions` with `ready` (polled
+  every 2 s), whose reason is a detection: anything but `timeout`
+  (`fullscreen`, `window`, `image`, `log`, `command`, `immediate`, and
+  reasons added later). The last step names what was seen ("Fenêtre plein
+  écran détectée", "Écran du jeu détecté"...), from the event's optional
+  `detection` (the probe that matched, the probes tried; read leniently,
+  ignored when absent or unreadable).
+- Reason `timeout` (Sunlight's detection gave up): the launch screen stays,
+  says the game was not detected in full screen (and which probes were
+  tried), and offers "Afficher le stream" (A) next to Annuler (B). The same
+  button is offered after 60 s of frames without any answer from Sunlight,
+  or when the game stops before it is detected.
+- With an older Sunlight (no `game_ready`): "Afficher le stream" as soon
+  as frames flow, with a hint that updating Sunlight shows the stream by
+  itself.
 
 The events stay open while the launch screen is up, and close when the
 stream is shown.
@@ -187,7 +196,9 @@ Debug builds accept `-MoonshineDemo` (fake PCs and games),
 the real PCs, to review it with real games. With real games,
 `-MoonshineRoute game:steam/736260` opens that game's page and
 `-MoonshineHero steam/736260` puts it in Home's hero (with
-`-MoonshineLaunch`: its launch screen, nothing is launched).
+`-MoonshineLaunch`: its launch screen, nothing is launched;
+`-MoonshineOffer notDetected|noAnswer|noDetection|gameStopped|detected:<probe>`
+puts it in that state).
 `-MoonshinePlay` really launches the hero's game (`-MoonshinePlay desktop`:
 the Desktop button) to review the launch screen live; the console shows
 its timeline (`Moonshine launch: …`).

@@ -132,19 +132,23 @@ struct SunlightGameReady: Decodable, Equatable {
     var gameID: String
     var name: String?
     var reason: String?
+    /// Which probe saw the game, and which were tried (newer servers).
+    var detection: SunlightReadyDetection?
 
     enum CodingKeys: String, CodingKey {
-        case id, provider, name, reason
+        case id, provider, name, reason, detection
         case gameID = "game_id"
         case readyReason = "ready_reason"
     }
 
-    init(sessionID: String? = nil, provider: String, gameID: String, name: String? = nil, reason: String? = nil) {
+    init(sessionID: String? = nil, provider: String, gameID: String, name: String? = nil, reason: String? = nil,
+         detection: SunlightReadyDetection? = nil) {
         self.sessionID = sessionID
         self.provider = provider
         self.gameID = gameID
         self.name = name
         self.reason = reason
+        self.detection = detection
     }
 
     init(from decoder: Decoder) throws {
@@ -164,9 +168,61 @@ struct SunlightGameReady: Decodable, Equatable {
         }
         name = try c.decodeIfPresent(String.self, forKey: .name)
         reason = try c.decodeIfPresent(String.self, forKey: .reason) ?? c.decodeIfPresent(String.self, forKey: .readyReason)
+        // Optional extra: a shape this client cannot read is ignored.
+        detection = (try? c.decodeIfPresent(SunlightReadyDetection.self, forKey: .detection)) ?? nil
     }
 
     var key: SunlightGameKey { SunlightGameKey(provider: provider, id: gameID) }
+}
+
+/// The `detection` of game.ready: the probe that saw the game (fullscreen,
+/// window, image, log, command...) and the probes tried. Read leniently:
+/// a probe may be a name or an object (`kind`/`type`/`probe`/`name`, with
+/// an optional `label`), under `matched` or `probe`, and `tried` (or
+/// `probes`) a list of either.
+struct SunlightReadyDetection: Decodable, Equatable {
+    var matched: String?
+    /// The server's own words for the match, if any.
+    var label: String?
+    var tried: [String]
+
+    init(matched: String? = nil, label: String? = nil, tried: [String] = []) {
+        self.matched = matched
+        self.label = label
+        self.tried = tried
+    }
+
+    init(from decoder: Decoder) throws {
+        guard case .object(let fields) = try JSONValue(from: decoder) else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "detection"))
+        }
+        let match = fields["matched"] ?? fields["probe"] ?? fields["match"]
+        matched = match.flatMap(Self.probe) ?? fields["kind"]?.string ?? fields["type"]?.string
+        label = match?.field("label") ?? fields["label"]?.string ?? fields["description"]?.string
+        let list = fields["tried"] ?? fields["probes"]
+        if case .array(let items)? = list { tried = items.compactMap(Self.probe) } else { tried = [] }
+    }
+
+    private static func probe(_ value: JSONValue) -> String? {
+        if let name = value.string { return name }
+        return value.field("kind") ?? value.field("type") ?? value.field("probe") ?? value.field("name")
+    }
+
+    /// Just enough JSON to read a shape that is not fixed yet.
+    private enum JSONValue: Decodable {
+        case string(String), object([String: JSONValue]), array([JSONValue]), other
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.singleValueContainer()
+            if let s = try? c.decode(String.self) { self = .string(s) }
+            else if let o = try? c.decode([String: JSONValue].self) { self = .object(o) }
+            else if let a = try? c.decode([JSONValue].self) { self = .array(a) }
+            else { self = .other }
+        }
+
+        var string: String? { if case .string(let s) = self { return s } else { return nil } }
+        func field(_ key: String) -> String? { if case .object(let o) = self { return o[key]?.string } else { return nil } }
+    }
 }
 
 struct SunlightSnapshot: Codable, Equatable {

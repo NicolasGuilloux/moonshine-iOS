@@ -22,6 +22,13 @@ final class LaunchCurtain: ObservableObject {
     @Published private(set) var item: GameItem?
     /// Where the stream is, once its view runs; nil before.
     @Published var phase: StreamReveal.Phase?
+    /// "Afficher le stream" is offered, and why.
+    @Published var offer: StreamReveal.Offer?
+    /// Sunlight's game.ready: its reason and detection.
+    @Published var readyReason: String?
+    @Published var detection: SunlightReadyDetection?
+    /// Sunlight saw the game on screen: the stream is about to show.
+    @Published var detected = false
     @Published private(set) var shownAt = Date()
 
     private var host: UIViewController?
@@ -62,6 +69,14 @@ final class LaunchCurtain: ObservableObject {
         container?.bringSubviewToFront(view)
     }
 
+    private func reset() {
+        phase = nil
+        offer = nil
+        readyReason = nil
+        detection = nil
+        detected = false
+    }
+
     private func follow(_ launching: GameItem?) {
         guard let view = host?.view else { return }
         generation += 1
@@ -69,7 +84,7 @@ final class LaunchCurtain: ObservableObject {
             // A new launch (a fading one counts as gone): its clock and steps start over.
             if item?.id != launching.id || view.isHidden || view.alpha < 1 {
                 shownAt = Date()
-                phase = nil
+                reset()
             }
             item = launching
             bringToFront()
@@ -89,7 +104,7 @@ final class LaunchCurtain: ObservableObject {
                 guard let self, self.generation == token else { return }
                 view.isHidden = true
                 self.item = nil
-                self.phase = nil
+                self.reset()
             }
         }
     }
@@ -130,7 +145,11 @@ struct LaunchScreen: View {
             .onReceive(Gamepad.shared.events) { button in
                 // Next turn: screens skip pad events while this is up, and
                 // closing it now would let them handle this B as well.
-                if button == .b { DispatchQueue.main.async { launcher?.cancelLaunch() } }
+                switch button {
+                case .b: DispatchQueue.main.async { launcher?.cancelLaunch() }
+                case .a where curtain.offer != nil: launcher?.showStreamNow()
+                default: break
+                }
             }
         } else {
             Color.clear
@@ -152,7 +171,7 @@ struct LaunchScreen: View {
                 .frame(maxWidth: 340)
                 .padding(.top, 30)
             Spacer(minLength: 20)
-            cancelButton.frame(maxWidth: 340)
+            actions(stacked: true).frame(maxWidth: 340)
         }
         .multilineTextAlignment(.center)
         .padding(.horizontal, 28)
@@ -170,8 +189,8 @@ struct LaunchScreen: View {
                     .padding(.top, 6)
                 progress(item, elapsed: elapsed)
                     .padding(.top, 18)
-                cancelButton
-                    .frame(maxWidth: 300)
+                actions(stacked: false)
+                    .frame(maxWidth: curtain.offer == nil ? 300 : 380)
                     .padding(.top, 18)
             }
             .frame(maxWidth: 380, alignment: .leading)
@@ -246,21 +265,63 @@ struct LaunchScreen: View {
     private func progress(_ item: GameItem, elapsed: Double) -> some View {
         let steps = steps(for: item)
         let active = steps.firstIndex { $0.state == .active }
+        let headline = offerHeadline ?? active.map { steps[$0].headline } ?? (detected ? "Jeu détecté" : "Presque prêt…")
         return VStack(alignment: .leading, spacing: 14) {
-            Text(active.map { steps[$0].headline } ?? "Presque prêt…")
+            Text(headline)
                 .font(.system(size: 19, weight: .semibold))
                 .contentTransition(.opacity)
-                .animation(.easeInOut(duration: 0.25), value: active)
+                .animation(.easeInOut(duration: 0.25), value: headline)
             VStack(alignment: .leading, spacing: 9) {
                 ForEach(steps) { step in
                     stepRow(step, spin: elapsed)
                 }
             }
-            IndeterminateBar(phase: elapsed)
-                .padding(.top, 2)
+            if let explanation = offerExplanation {
+                // The wait is the user's call now: why, instead of the bar.
+                Text(explanation)
+                    .font(.system(size: 13)).foregroundStyle(Theme.textDim)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .transition(.opacity)
+            } else {
+                IndeterminateBar(phase: elapsed)
+                    .padding(.top, 2)
+            }
         }
+        .animation(.easeInOut(duration: 0.25), value: curtain.offer)
         .multilineTextAlignment(.leading)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Annuler, and "Afficher le stream" when it is offered: stacked in
+    /// portrait, side by side in landscape.
+    @ViewBuilder
+    private func actions(stacked: Bool) -> some View {
+        if curtain.offer != nil {
+            if stacked {
+                VStack(spacing: 10) { showButton; cancelButton }
+            } else {
+                HStack(spacing: 10) { showButton; cancelButton }
+            }
+        } else {
+            cancelButton
+        }
+    }
+
+    private var showButton: some View {
+        Button { launcher?.showStreamNow() } label: {
+            HStack(spacing: 8) {
+                if pad.isConnected { PadGlyph(label: "A") }
+                Text("Afficher le stream")
+            }
+            .font(.system(size: 15, weight: .bold))
+            .foregroundStyle(Theme.onAccent)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .frame(maxWidth: .infinity, minHeight: 46)
+            .background(Capsule().fill(Theme.accent))
+        }
+        .buttonStyle(.plain)
+        .transition(.opacity)
     }
 
     private var cancelButton: some View {
@@ -279,7 +340,7 @@ struct LaunchScreen: View {
     // MARK: Steps
 
     struct Step: Identifiable {
-        enum State { case done, active, pending }
+        enum State { case done, active, pending, attention }
         let id: String
         let title: String
         let headline: String
@@ -302,8 +363,7 @@ struct LaunchScreen: View {
         steps.append(Step(id: "start", title: "Lancement de \(item.name)",
                           headline: shortcut ? "Ouverture…" : "Lancement du jeu…"))
         if item.app == nil {
-            steps.append(Step(id: "window", title: shortcut ? "Ouverture de l'écran" : "En attente de la fenêtre du jeu",
-                              headline: "Presque prêt…"))
+            steps.append(Step(id: "window", title: windowTitle(shortcut: shortcut), headline: "Presque prêt…"))
         }
         let activeID: String
         if store.closingName != nil {
@@ -321,7 +381,84 @@ struct LaunchScreen: View {
         for i in steps.indices {
             steps[i].state = i < activeIndex ? .done : i == activeIndex ? .active : .pending
         }
+        // Sunlight's answer about the game on screen.
+        if let i = steps.firstIndex(where: { $0.id == "window" }) {
+            if detected {
+                for j in steps.indices { steps[j].state = .done }
+            } else if let offer = curtain.offer, offer != .noDetection {
+                for j in 0..<i { steps[j].state = .done }
+                steps[i].state = offer == .noAnswer ? .active : .attention
+            }
+        }
         return steps
+    }
+
+    // MARK: Sunlight's detection
+
+    private var detected: Bool { curtain.detected }
+
+    /// The last step: what Sunlight saw, or why the stream is offered.
+    private func windowTitle(shortcut: Bool) -> String {
+        if detected {
+            return Self.detectedTitle(curtain.detection?.matched ?? curtain.readyReason, label: curtain.detection?.label)
+        }
+        switch curtain.offer {
+        case .notDetected?: return "Jeu non détecté en plein écran"
+        case .noAnswer?: return "En attente de Sunlight"
+        case .noDetection?: return "Détection automatique indisponible"
+        case .gameStopped?: return "Jeu arrêté sur le PC"
+        case nil: return shortcut ? "En attente de l'écran" : "En attente du jeu à l'écran"
+        }
+    }
+
+    private var offerHeadline: String? {
+        switch curtain.offer {
+        case .notDetected?: return "Jeu non détecté"
+        case .noAnswer?: return "Toujours en attente…"
+        case .gameStopped?: return "Jeu arrêté"
+        case .noDetection?, nil: return nil
+        }
+    }
+
+    private var offerExplanation: String? {
+        switch curtain.offer {
+        case .notDetected?:
+            let tried = (curtain.detection?.tried ?? []).map(Self.probeName)
+            let list = tried.isEmpty ? "" : " (essayé : \(tried.joined(separator: ", ")))"
+            return "Le jeu n'a pas été détecté en plein écran\(list). Affiche le stream quand tu veux."
+        case .noAnswer?:
+            return "Sunlight ne dit toujours pas si le jeu est à l'écran. Il est peut-être déjà prêt."
+        case .noDetection?:
+            return "Mets à jour Sunlight sur le PC pour que le stream s'affiche tout seul quand le jeu est prêt."
+        case .gameStopped?:
+            return "Le jeu s'est arrêté avant d'être détecté."
+        case nil:
+            return nil
+        }
+    }
+
+    /// "Fenêtre plein écran détectée"… from the probe that matched.
+    static func detectedTitle(_ kind: String?, label: String?) -> String {
+        switch kind {
+        case "fullscreen": return "Fenêtre plein écran détectée"
+        case "window": return "Fenêtre du jeu détectée"
+        case "image": return "Écran du jeu détecté"
+        case "log": return "Signal du jeu détecté (journal)"
+        case "command": return "Signal du jeu détecté (commande)"
+        case "immediate": return "Écran prêt"
+        default: return label ?? "Jeu détecté"
+        }
+    }
+
+    static func probeName(_ kind: String) -> String {
+        switch kind {
+        case "fullscreen": return "plein écran"
+        case "window": return "fenêtre"
+        case "image": return "image"
+        case "log": return "journal"
+        case "command": return "commande"
+        default: return kind
+        }
     }
 
     private func stepRow(_ step: Step, spin: Double) -> some View {
@@ -342,6 +479,11 @@ struct LaunchScreen: View {
                     }
                 case .pending:
                     Circle().stroke(Color.white.opacity(0.3), lineWidth: 2)
+                case .attention:
+                    ZStack {
+                        Circle().fill(Color.white.opacity(0.9))
+                        Image(systemName: "exclamationmark").font(.system(size: 9, weight: .heavy)).foregroundStyle(Theme.onAccent)
+                    }
                 }
             }
             .frame(width: 16, height: 16)

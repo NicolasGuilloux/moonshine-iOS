@@ -95,6 +95,26 @@ final class SunlightEventsTests: XCTestCase {
         XCTAssertEqual(event("game.ready", #"{"provider": "steam"}"#), .other(type: "game.ready"))
     }
 
+    func testGameReadyDetection() {
+        // Names or objects, under matched/probe, tried/probes.
+        let a = #"{"id": "s", "provider": "steam", "game_id": "570", "reason": "image", "detection": {"matched": "image", "tried": ["fullscreen", "image"]}}"#
+        guard case .gameReady(let r) = event("game.ready", a) else { return XCTFail() }
+        XCTAssertEqual(r.detection, SunlightReadyDetection(matched: "image", tried: ["fullscreen", "image"]))
+        let b = #"{"id": "s", "provider": "steam", "game_id": "570", "reason": "log", "detection": {"probe": {"kind": "log", "label": "Ready line"}, "probes": [{"kind": "fullscreen"}, {"type": "log"}]}}"#
+        guard case .gameReady(let r2) = event("game.ready", b) else { return XCTFail() }
+        XCTAssertEqual(r2.detection, SunlightReadyDetection(matched: "log", label: "Ready line", tried: ["fullscreen", "log"]))
+        // A timeout tells what was tried, without a match.
+        let c = #"{"id": "s", "provider": "steam", "game_id": "570", "reason": "timeout", "detection": {"tried": ["fullscreen", "window"]}}"#
+        guard case .gameReady(let r3) = event("game.ready", c) else { return XCTFail() }
+        XCTAssertNil(r3.detection?.matched)
+        XCTAssertEqual(r3.detection?.tried, ["fullscreen", "window"])
+        // An unreadable detection is ignored, not the event.
+        let d = #"{"id": "s", "provider": "steam", "game_id": "570", "reason": "window", "detection": "window"}"#
+        guard case .gameReady(let r4) = event("game.ready", d) else { return XCTFail() }
+        XCTAssertNil(r4.detection)
+        XCTAssertEqual(r4.reason, "window")
+    }
+
     func testSessionReadyFields() throws {
         let json = """
         {"sessions": [{"id": "s1", "provider": "steam", "game_id": "570", "state": "running", "ready": true, "ready_at": "2026-11-28T10:00:30Z", "ready_reason": "timeout"},
