@@ -124,6 +124,10 @@ final class CompanionStore: ObservableObject {
     private let defaults = UserDefaults.standard
     private let browser = SunlightBrowser()
     private var client: SunlightClient?
+    /// The last client connected to the selected PC, kept while it
+    /// reconnects (back from the background): its artwork keeps resolving,
+    /// so cached covers stay on screen instead of flashing placeholders.
+    private var artworkClient: SunlightClient?
     private var stream: SunlightEventStream?
     private var connectedHostID: String?
     private var pairingTask: Task<Void, Never>?
@@ -237,6 +241,7 @@ final class CompanionStore: ObservableObject {
 
     private func selectedHostChanged() {
         disconnect()
+        artworkClient = nil
         loadedHostID = nil
         startWaiting()
         games = []
@@ -516,6 +521,7 @@ final class CompanionStore: ObservableObject {
         pinIfUnpaired = nil
         let viaSunshineBefore = records[hostID]?.auth == .sunshine
         self.client = client
+        artworkClient = client
         connectedHostID = hostID
         self.info = info
         authMode = mode
@@ -1121,11 +1127,13 @@ final class CompanionStore: ObservableObject {
     /// Where to load an artwork value of Sunlight from: a public URL, or
     /// a path on the server, fetched with the token.
     func artworkSource(_ value: String?) -> (url: URL, fetch: ((URL) async throws -> Data)?)? {
-        guard let client, let url = client.resolve(value) else { return nil }
+        guard let client = client ?? artworkClient, let url = client.resolve(value) else { return nil }
         guard client.isServerURL(url) else { return (url, nil) }
-        return (url, { [weak client] url in
-            guard let client else { throw SunlightError.transport("Sunlight injoignable") }
-            return try await client.data(at: url)
+        return (url, { [weak self] url in
+            // The live client when there is one: the kept one may be stale.
+            let current = await MainActor.run { self?.client ?? self?.artworkClient }
+            guard let current else { throw SunlightError.transport("Sunlight injoignable") }
+            return try await current.data(at: url)
         })
     }
 
