@@ -179,6 +179,14 @@ final class CompanionStore: ObservableObject {
         store.$hosts.receive(on: DispatchQueue.main)
             .sink { [weak self] _ in DispatchQueue.main.async { self?.matchDiscovered(); self?.hostsChanged() } }
             .store(in: &cancellables)
+        // Sunshine's pairing just worked: Sunlight, found before it and left
+        // "à appairer", can now let this device in without a PIN.
+        store.$pairing.removeDuplicates().receive(on: DispatchQueue.main)
+            .sink { [weak self] state in
+                guard state == .idle else { return }
+                DispatchQueue.main.async { if self?.status == .unpaired { self?.connect() } }
+            }
+            .store(in: &cancellables)
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(foreground), name: UIApplication.didBecomeActiveNotification, object: nil)
         center.addObserver(self, selector: #selector(background), name: UIApplication.didEnterBackgroundNotification, object: nil)
