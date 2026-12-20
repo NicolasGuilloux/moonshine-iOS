@@ -18,11 +18,17 @@
 //  (as a touch does: the mouse there, then a click); stream.enter,
 //  stream.tab: those keys in the stream; stream.pad: a controller (Xbox)
 //  arrives in the stream, so Sunshine creates its virtual pad; stream.guide:
-//  that pad's Guide button, pressed and released. Read the console with
+//  that pad's Guide button, pressed and released; addhost: adds the PC whose
+//  address is in Documents/qa-host.txt (when discovery does not find it);
+//  route.companion: opens the Sunlight screen; sunlight.pair: starts its PIN pairing.
+//  The PINs to approve on the PC (Sunshine's and Sunlight's) are written to
+//  the console as "pin sunshine <host> <PIN>" and "pin sunlight <PIN>". Read
+//  the console with
 //  `xcrun simctl spawn booted log stream --predicate 'eventMessage CONTAINS "Moonshine QA"'`.
 //
 
 #if DEBUG
+import Combine
 import UIKit
 
 final class QAHarness {
@@ -32,6 +38,7 @@ final class QAHarness {
     private let companion: CompanionStore
     private let router: Router
     private weak var navigation: UINavigationController?
+    private var subscriptions: Set<AnyCancellable> = []
 
     private static let pad: [String: PadButton] = [
         "up": .up, "down": .down, "left": .left, "right": .right,
@@ -50,11 +57,22 @@ final class QAHarness {
         current = harness
         Gamepad.shared.simulateConnected()
         var commands = pad.keys.map { "pad." + $0 }
-        commands += ["back", "landscape", "portrait", "dump", "stopall", "stream.tap", "stream.enter", "stream.tab", "stream.pad", "stream.guide"]
+        commands += ["back", "landscape", "portrait", "dump", "stopall", "stream.tap", "stream.enter", "stream.tab", "stream.pad", "stream.guide", "addhost", "route.companion", "sunlight.pair"]
         for command in commands {
             harness.observe("moonshine.qa." + command) { harness.run(command) }
         }
+        harness.logPINs()
         log("ready: \(commands.sorted().joined(separator: " "))")
+    }
+
+    /// The PIN of each pairing, once, for the script that approves it on the PC.
+    private func logPINs() {
+        store.$pairing.removeDuplicates().sink { state in
+            if case .showPIN(let pin, let host) = state { Self.log("pin sunshine \(host) \(pin)") }
+        }.store(in: &subscriptions)
+        companion.$pairing.removeDuplicates().sink { phase in
+            if case .waiting(let pin, _, _) = phase { Self.log("pin sunlight \(pin)") }
+        }.store(in: &subscriptions)
     }
 
     static func log(_ text: String) { NSLog("Moonshine QA: %@", text) }
@@ -93,6 +111,9 @@ final class QAHarness {
                 .iOS(interfaceOrientations: command == "landscape" ? .landscapeRight : .portrait))
         case "dump": dump()
         case "stopall": stopAll()
+        case "addhost": addHost()
+        case "route.companion": router.push(.companion)
+        case "sunlight.pair": companion.startPairing()
         case "stream.tap": streamTap()
         case "stream.enter": streamKey(0x0D)
         case "stream.tab": streamKey(0x09)
@@ -106,6 +127,7 @@ final class QAHarness {
         let host = store.selectedHost
         Self.log("screen: \(router.stack) · launching: \(store.launching?.name ?? "-") · popup: \(store.popup?.alert?.title ?? (store.popup == nil ? "-" : "restart"))")
         Self.log("pc: \(host?.name ?? "-") state \(host.map { "\($0.state)" } ?? "-") currentGame \(host?.currentGame ?? "-") · sunlight \(companion.status)")
+        Self.log("pairing: sunshine \(store.pairing) · sunlight \(companion.pairing)")
         Self.log("sessions: " + (companion.sessions.isEmpty ? "none" : companion.sessions.map {
             "\($0.name ?? $0.gameID) [\($0.provider)/\($0.gameID)] \($0.state ?? "?") ready=\($0.ready ?? false)"
         }.joined(separator: "; ")))
@@ -116,6 +138,15 @@ final class QAHarness {
             let size = game.sizeOnDisk.map { String(format: "%.0f MB", Double($0) / 1_000_000) } ?? "-"
             Self.log("game: \(game.provider)/\(game.id) \(game.name) · installed=\(game.installed ?? false) state=\(game.state.map { "\($0)" } ?? "-") running=\(game.running ?? false) size=\(size) kind=\(game.kind ?? "-")")
         }
+    }
+
+    private func addHost() {
+        guard let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first,
+              let text = try? String(contentsOf: docs.appendingPathComponent("qa-host.txt"), encoding: .utf8) else {
+            Self.log("addhost: no Documents/qa-host.txt"); return
+        }
+        let address = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        store.addHost(address: address) { ok in Self.log("addhost \(address): \(ok ? "added" : "not found")") }
     }
 
     /// As a touch on the stream: the mouse at the place, then a click.
