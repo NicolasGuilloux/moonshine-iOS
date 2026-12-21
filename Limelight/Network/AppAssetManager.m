@@ -57,8 +57,9 @@ static const int MAX_REQUEST_COUNT = 4;
     }
 }
 
-- (void) stopRetrieving {
+- (NSArray<NSOperation*>*) stopRetrieving {
     [_opQueue cancelAllOperations];
+    return [_opQueue operations];
 }
 
 - (void) sendCallBackForApp:(TemporaryApp*)app {

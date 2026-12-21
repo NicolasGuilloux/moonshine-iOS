@@ -20,7 +20,8 @@
 
 - (id) initWithCallback:(id<AppAssetCallback>)callback;
 - (void) retrieveAssetsFromHost:(TemporaryHost*)host;
-- (void) stopRetrieving;
+// Returns the cancelled retrievers, which may still be closing a request
+- (NSArray<NSOperation*>*) stopRetrieving;
 + (NSString*) boxArtPathForApp:(TemporaryApp*)app;
 
 @end
