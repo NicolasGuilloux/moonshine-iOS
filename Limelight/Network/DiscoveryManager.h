@@ -19,7 +19,8 @@
 
 - (id) initWithHosts:(NSArray*)hosts andCallback:(id<DiscoveryCallback>) callback;
 - (void) startDiscovery;
-- (void) stopDiscovery;
+// Returns the cancelled workers, which may still be closing a request
+- (NSArray<NSOperation*>*) stopDiscovery;
 - (void) stopDiscoveryBlocking;
 - (void) resetDiscoveryState;
 - (BOOL) addHostToDiscovery:(TemporaryHost*)host;

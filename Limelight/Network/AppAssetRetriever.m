@@ -13,14 +13,32 @@
 #import "HttpRequest.h"
 #import "IdManager.h"
 
-@implementation AppAssetRetriever
+@implementation AppAssetRetriever {
+    HttpManager* _hMan; // Guarded by @synchronized (self)
+}
 static const double RETRY_DELAY = 2; // seconds
 static const int MAX_ATTEMPTS = 5;
+
+- (void) cancel {
+    [super cancel];
+    // Interrupts the request in flight, which would otherwise keep its
+    // connection open until it ends.
+    @synchronized (self) {
+        [_hMan cancel];
+    }
+}
 
 - (void) main {
     int attempts = 0;
     while (![self isCancelled] && attempts++ < MAX_ATTEMPTS) {
         HttpManager* hMan = [[HttpManager alloc] initWithHost:_host];
+        @synchronized (self) {
+            _hMan = hMan;
+        }
+        // A cancel between the loop's check and the line above missed hMan
+        if ([self isCancelled]) {
+            break;
+        }
         AppAssetResponse* appAssetResp = [[AppAssetResponse alloc] init];
         [hMan executeRequestSynchronously:[HttpRequest requestForResponse:appAssetResp withUrlRequest:[hMan newAppAssetRequestWithAppId:self.app.id]]];
 
@@ -34,6 +52,9 @@ static const int MAX_ATTEMPTS = 5;
         if (![self isCancelled]) {
             [NSThread sleepForTimeInterval:RETRY_DELAY];
         }
+    }
+    @synchronized (self) {
+        _hMan = nil;
     }
     [self performSelectorOnMainThread:@selector(sendCallbackForApp:) withObject:self.app waitUntilDone:NO];
 }

@@ -22,6 +22,10 @@
 #define LONG_TIMEOUT_SEC 60
 #define EXTRA_LONG_TIMEOUT_SEC 180
 
+// The request timeout only bounds the wait between two packets: past this
+// multiple of it, a request that is still running is given up.
+#define REQUEST_DEADLINE_FACTOR 3
+
 @implementation HttpManager {
     NSString* _urlSafeHostName;
     NSString* _baseHTTPURL;
@@ -31,6 +35,10 @@
     
     TemporaryHost *_host; // May be nil
     NSString* _baseHTTPSURL;
+
+    // Guarded by @synchronized (self)
+    NSURLSession* _currentSession;
+    BOOL _cancelled;
 }
 
 + (NSData*) fixXmlVersion:(NSData*) xmlData {
@@ -121,8 +129,20 @@
     __block NSInteger httpStatus = 0;
     __block dispatch_semaphore_t requestLock = dispatch_semaphore_create(0);
     
+    NSURLSession* urlSession;
+    @synchronized (self) {
+        if (_cancelled) {
+            if (request.response) {
+                request.response.statusCode = NSURLErrorCancelled;
+                request.response.statusMessage = @"Request cancelled";
+            }
+            return;
+        }
+        urlSession = [NSURLSession sessionWithConfiguration:[NSURLSessionConfiguration ephemeralSessionConfiguration] delegate:self delegateQueue:nil];
+        _currentSession = urlSession;
+    }
+    
     Log(LOG_D, @"Making Request: %@", request);
-    NSURLSession* urlSession = [NSURLSession sessionWithConfiguration:[NSURLSessionConfiguration ephemeralSessionConfiguration] delegate:self delegateQueue:nil];
     [[urlSession dataTaskWithRequest:request.request completionHandler:^(NSData * __nullable data, NSURLResponse * __nullable response, NSError * __nullable error) {
         
         if (error != NULL) {
@@ -148,8 +168,22 @@
         dispatch_semaphore_signal(requestLock);
     }] resume];
     
-    dispatch_semaphore_wait(requestLock, DISPATCH_TIME_FOREVER);
+    NSTimeInterval deadline = request.request.timeoutInterval * REQUEST_DEADLINE_FACTOR;
+    BOOL timedOut = dispatch_semaphore_wait(requestLock, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(deadline * NSEC_PER_SEC))) != 0;
+    @synchronized (self) {
+        _currentSession = nil;
+    }
     [urlSession invalidateAndCancel];
+    
+    if (timedOut) {
+        // The completion handler may still run: leave its variables alone.
+        Log(LOG_W, @"Request still running after %.0f s, cancelled: %@", deadline, request);
+        if (request.response) {
+            request.response.statusCode = NSURLErrorTimedOut;
+            request.response.statusMessage = @"The request timed out.";
+        }
+        return;
+    }
     
     if (request.response && [request.response respondsToSelector:@selector(setHttpStatusCode:)]) {
         request.response.httpStatusCode = httpStatus;
@@ -192,6 +226,17 @@
         request.response.statusCode = [respError code];
         request.response.statusMessage = [respError localizedDescription];
     }
+}
+
+- (void) cancel {
+    NSURLSession* session;
+    @synchronized (self) {
+        _cancelled = YES;
+        session = _currentSession;
+    }
+    // Cancels the running task too; its completion handler then wakes
+    // executeRequestSynchronously with NSURLErrorCancelled.
+    [session invalidateAndCancel];
 }
 
 - (NSURLRequest*) createRequestFromString:(NSString*) urlString timeout:(int)timeout {

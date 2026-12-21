@@ -16,14 +16,21 @@
 @implementation DiscoveryWorker {
     TemporaryHost* _host;
     NSString* _uniqueId;
+    dispatch_semaphore_t _wakeUp; // Signaled by cancel
+    HttpManager* _hMan; // Guarded by @synchronized (self)
+    int _missedPolls; // Polls in a row without an answer
 }
 
-static const float POLL_RATE = 2.0f; // Poll every 2 seconds
+static const double POLL_RATE = 2.0; // Poll every 2 seconds
+// While the host does not answer, the delay doubles up to this: every
+// poll opens a new TLS connection.
+static const double MAX_POLL_DELAY = 16.0;
 
 - (id) initWithHost:(TemporaryHost*)host uniqueId:(NSString*)uniqueId {
     self = [super init];
     _host = host;
     _uniqueId = uniqueId;
+    _wakeUp = dispatch_semaphore_create(0);
     return self;
 }
 
@@ -31,11 +38,25 @@ static const float POLL_RATE = 2.0f; // Poll every 2 seconds
     return _host;
 }
 
+- (void) cancel {
+    [super cancel];
+    // Interrupts the request in flight and the wait between polls
+    @synchronized (self) {
+        [_hMan cancel];
+    }
+    dispatch_semaphore_signal(_wakeUp);
+}
+
 - (void)main {
     while (!self.cancelled) {
         [self discoverHost];
         if (!self.cancelled) {
-            [NSThread sleepForTimeInterval:POLL_RATE];
+            // 2 s, then 4, 8 and 16 s at most while the host keeps missing
+            double delay = POLL_RATE;
+            for (int i = 1; i < _missedPolls && delay < MAX_POLL_DELAY; i++) {
+                delay *= 2;
+            }
+            dispatch_semaphore_wait(_wakeUp, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(MIN(delay, MAX_POLL_DELAY) * NSEC_PER_SEC)));
         }
     }
 }
@@ -119,6 +140,13 @@ static const float POLL_RATE = 2.0f; // Poll every 2 seconds
         }
     }
 
+    if (!receivedResponse && self.cancelled) {
+        // The last request was interrupted: its failure says nothing
+        // about the host
+        return;
+    }
+
+    _missedPolls = receivedResponse ? 0 : _missedPolls + 1;
     _host.state = receivedResponse ? StateOnline : StateOffline;
     if (receivedResponse) {
         Log(LOG_D, @"Received response from: %@\n{\n\t address:%@ \n\t localAddress:%@ \n\t externalAddress:%@ \n\t ipv6Address:%@ \n\t uuid:%@ \n\t mac:%@ \n\t pairState:%d \n\t online:%d \n\t activeAddress:%@ \n}", _host.name, _host.address, _host.localAddress, _host.externalAddress, _host.ipv6Address, _host.uuid, _host.mac, _host.pairState, _host.state, _host.activeAddress);
@@ -127,10 +155,19 @@ static const float POLL_RATE = 2.0f; // Poll every 2 seconds
 
 - (ServerInfoResponse*) requestInfoAtAddress:(NSString*)address cert:(NSData*)cert {
     HttpManager* hMan = [[HttpManager alloc] initWithAddress:address httpsPort:0 serverCert:cert];
+    @synchronized (self) {
+        _hMan = hMan;
+    }
     ServerInfoResponse* response = [[ServerInfoResponse alloc] init];
-    [hMan executeRequestSynchronously:[HttpRequest requestForResponse:response
-                                                       withUrlRequest:[hMan newServerInfoRequest:true]
-                                       fallbackError:401 fallbackRequest:[hMan newHttpServerInfoRequest]]];
+    // A cancel before hMan was published must still stop the request
+    if (!self.cancelled) {
+        [hMan executeRequestSynchronously:[HttpRequest requestForResponse:response
+                                                           withUrlRequest:[hMan newServerInfoRequest:true]
+                                           fallbackError:401 fallbackRequest:[hMan newHttpServerInfoRequest]]];
+    }
+    @synchronized (self) {
+        _hMan = nil;
+    }
     return response;
 }
 

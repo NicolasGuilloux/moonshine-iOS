@@ -231,15 +231,15 @@
     }
 }
 
-- (void) stopDiscovery {
-    if (!shouldDiscover) {
-        return;
+- (NSArray<NSOperation*>*) stopDiscovery {
+    if (shouldDiscover) {
+        Log(LOG_I, @"Stopping discovery");
+        shouldDiscover = NO;
+        [_mdnsMan stopSearching];
+        [_opQueue cancelAllOperations];
     }
     
-    Log(LOG_I, @"Stopping discovery");
-    shouldDiscover = NO;
-    [_mdnsMan stopSearching];
-    [_opQueue cancelAllOperations];
+    return [_opQueue operations];
 }
 
 - (void) stopDiscoveryBlocking {

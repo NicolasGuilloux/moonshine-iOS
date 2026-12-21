@@ -123,7 +123,23 @@ final class HostStore: NSObject, ObservableObject {
 
     @objc private func enteredBackground() {
         guard !isStreaming else { return }
-        discovery?.stopDiscovery()
+        // Cancelled requests close their connection on URLSession's threads:
+        // keep the app running until they are done, else a TLS connection to
+        // Sunshine may stay open, never read, while the app is suspended.
+        let app = UIApplication.shared
+        var task = UIBackgroundTaskIdentifier.invalid
+        let endTask = {
+            guard task != .invalid else { return }
+            app.endBackgroundTask(task)
+            task = .invalid
+        }
+        task = app.beginBackgroundTask(withName: "Stop requests", expirationHandler: endTask)
+        let stopped = BlockOperation(block: endTask)
+        let cancelled: [Operation] = (assets?.stopRetrieving() ?? []) + (discovery?.stopDiscovery() ?? [])
+        for operation in cancelled {
+            stopped.addDependency(operation)
+        }
+        OperationQueue.main.addOperation(stopped)
     }
 
     func streamWillStart() {
@@ -308,7 +324,11 @@ final class HostStore: NSObject, ObservableObject {
                 if host.uuid == self.selectedHostID {
                     self.loadCachedGames(for: host)
                     self.assets?.stopRetrieving()
-                    self.assets?.retrieveAssets(from: host)
+                    // In the background, the download could be suspended
+                    // midway; coming back refreshes the list and the art.
+                    if UIApplication.shared.applicationState == .active {
+                        self.assets?.retrieveAssets(from: host)
+                    }
                 }
             }
         }

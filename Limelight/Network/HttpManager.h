@@ -30,6 +30,9 @@
 - (NSURLRequest*) newQuitAppRequest;
 - (NSURLRequest*) newAppAssetRequestWithAppId:(NSString*)appId;
 - (void) executeRequestSynchronously:(HttpRequest*)request;
+// Aborts the request in flight and fails every later one: the connection
+// closes now instead of staying open until the request times out.
+- (void) cancel;
 
 @end
 
